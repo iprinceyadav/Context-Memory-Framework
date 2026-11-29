@@ -152,8 +152,8 @@ tokens on average compared with 74 for the baseline, which is still well below t
 4,000 tokens.
 
 \section{Automated Test Results}
-The complete test suite was run with the command \texttt{pytest tests/}. All 66 tests passed
-in 9.97 seconds. The eight warnings that were reported include a notice that the Gemini Python
+The complete test suite was run with the command \texttt{pytest tests/}. All 65 tests passed
+in 9.62 seconds. The eight warnings that were reported include a notice that the Gemini Python
 package used by the project is no longer maintained. The tests cover the safety behaviour that
 the benchmark does not measure, including the refusal of multiple statements, changes to the
 table structure, changes that join tables and changes without a \texttt{WHERE} clause; the use
@@ -168,15 +168,11 @@ To show the memory layer in use, three rules were entered on a copy of the appli
 connected to the retail sample database. Two of them, a definition of revenue and a currency
 preference, were approved at once, and one, a definition of Gold-tier customers, was left
 pending. The Memories page (Figure~\ref{fig:ui_memories}) shows the two approved memories with
-their type, status, scope, sharing and subject, and counts one memory waiting for review. The
-Evaluation page (Figure~\ref{fig:ui_evaluation}) shows the stored benchmark results and the
-individual test cases, and it labels the accuracy value as context inclusion rather than SQL
-accuracy.
+their type, status, scope, sharing and subject, and counts one memory waiting for review.
 
 \begin{figure}[H]
     \centering
-    \figimg{0.48\textwidth}{ui_memories.png}{Memories page with two approved memories and one waiting for review.}{fig:ui_memories}\hfill
-    \figimg{0.48\textwidth}{ui_evaluation.png}{Evaluation page with the stored benchmark results.}{fig:ui_evaluation}
+    \figimg{0.62\textwidth}{ui_memories.png}{Memories page with two approved memories and one waiting for review.}{fig:ui_memories}
 \end{figure}
 
 A search for ``monthly revenue by region'' then returned only the two approved memories, and
@@ -258,7 +254,7 @@ Table~\ref{tab:summary} brings together the main measured results for the curren
         \toprule
         \textbf{Measure} & \textbf{Result} \\
         \midrule
-        Automated tests                              & 66 of 66 passed (9.97\,s) \\[3pt]
+        Automated tests                              & 65 of 65 passed (9.62\,s) \\[3pt]
         Recall@3 and MRR (57 retrieval cases)        & 0.79 and 0.73 \\[3pt]
         Average memory search time                   & 66.9\,ms \\[3pt]
         Context inclusion (108 checked cases)        & 97.2\% \\[3pt]
