@@ -84,7 +84,7 @@ app/
   services/        pipeline logic (see sections above)
   database/        engine/session; migrations.py = create_all + small ALTERs (no Alembic)
   web/             pages.py (HTML routes + htmx fragments), workspace.py (user type/connection/conversation from cookies), templating.py (Jinja env, filters)
-  templates/       one page per tab (chat, memories, inspector, knowledge, evaluation, landing, connect); partials/ for htmx fragments
+  templates/       one page per tab (chat, memories, requests, inspector, knowledge, landing, connect); partials/ for htmx fragments
   static/          css/style.css, js/app.js (panel toggle, Enter-to-send, copy SQL, modal close only)
 tests/             pytest suite + run_evaluation.py benchmark
 docs/              ARCHITECTURE.md, API.md
@@ -134,7 +134,7 @@ On startup the app lifespan ([app/main.py](app/main.py)) runs `ensure_index`, wh
 ## Web frontend ([app/web/pages.py](app/web/pages.py))
 
 - Page routes call the `/api` handler functions directly (e.g. `chat_api.ask`, `access_api.approve_change`), so auth, guardrails and approval logic stay in one place. Do not change the `/api` JSON API for the UI's sake; tests use it.
-- Onboarding: the landing page asks for a role (`USER_TYPES` in [app/web/workspace.py](app/web/workspace.py)). **Admin** maps to `default-user` (owner): change requests from chat show a preview with Apply/Discard buttons (`/changes/{id}/approve|reject` → the same `access_api` approval path). Department roles map to `default-<key>` users: **Finance** (analyst, `update` grant), **Sales** (analyst, `insert`+`update`), **Operations** (analyst, all three), **HR** and **Employee** (viewer, read-only). `ensure_user_type` creates the user and syncs its `*`-table grants on every switch. Department change requests stay pending and appear in the admin-only **Requests** page (`/requests`). Non-admins get sensitive columns masked. Workspace pages redirect to `/` until a role is chosen. The Approvals and Team pages were removed from the UI; the `/api` access endpoints still exist.
+- Onboarding: the landing page asks for a role (`USER_TYPES` in [app/web/workspace.py](app/web/workspace.py)). **Admin** maps to `default-user` (owner): change requests from chat show a preview with Apply/Discard buttons (`/changes/{id}/approve|reject` → the same `access_api` approval path). Department roles map to `default-<key>` users: **Finance** (analyst, `update` grant), **Sales** (analyst, `insert`+`update`), **Operations** (analyst, all three), **HR** and **Employee** (viewer, read-only). `ensure_user_type` creates the user and syncs its `*`-table grants on every switch. Department change requests stay pending and appear in the admin-only **Requests** page (`/requests`). Non-admins get sensitive columns masked. Workspace pages redirect to `/` until a role is chosen. The Approvals, Team and Evaluation pages were removed from the UI; the `/api` access and `/api/evaluation` endpoints still exist, and the benchmark is run with `python tests/run_evaluation.py`.
 - UI copy is deliberately minimal (short labels, no explanatory subtitles); fonts are Geist / Geist Mono from Google Fonts.
 - State lives in cookies: `cmf_user` (chosen user type's user id), `cmf_connection` (saved connection id), `cmf_conversation` (last conversation, used by the Context Inspector).
 - htmx requests get HTML fragments; out-of-band swaps (`hx-swap-oob`) refresh the context panel, conversation list and nav badges. Redirects after htmx posts use the `HX-Redirect` header.

@@ -597,37 +597,3 @@ def knowledge_submit(
     if auto_approve:
         return redirect(request, "/memories?status=approved&notice=activated")
     return redirect(request, "/memories?status=pending&notice=queued")
-
-
-@router.get("/evaluation", response_class=HTMLResponse)
-def evaluation_page(request: Request, category: str = Query(""), ws: Workspace = Depends(load_workspace)):
-    return render(
-        request,
-        ws,
-        "evaluation.html",
-        page="evaluation",
-        data=memories_api.evaluation_results(category or None),
-        category=category,
-    )
-
-
-@router.get("/evaluation/body", response_class=HTMLResponse)
-def evaluation_body(request: Request, category: str = Query("")):
-    return render(
-        request,
-        None,
-        "partials/evaluation_body.html",
-        data=memories_api.evaluation_results(category or None),
-        category=category,
-    )
-
-
-@router.post("/evaluation/run", response_class=HTMLResponse)
-def evaluation_run(request: Request):
-    error = None
-    try:
-        data = memories_api.run_evaluation()
-    except Exception as exc:
-        error = f"Benchmark failed: {error_message(exc)}"
-        data = memories_api.evaluation_results(None)
-    return render(request, None, "partials/evaluation_body.html", data=data, category="", error=error)

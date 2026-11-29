@@ -187,7 +187,7 @@ to \texttt{failed}.
 The web interface starts with a landing page on which the visitor chooses a role
 (Section~3.7.3). After that, the visitor connects a database and uses the main pages: Ask,
 where questions are typed; Memories; Requests, which only administrators see; Inspector;
-Knowledge; and Evaluation. The main pages send the visitor back to the landing page until a
+and Knowledge. The main pages send the visitor back to the landing page until a
 role has been chosen. The chosen user, the connected database and the last conversation are
 remembered in three browser cookies. When a page is updated with htmx, the server returns only
 the changed part, and it also refreshes the side panel, the list of conversations and the
@@ -244,7 +244,7 @@ reply. The setup also creates two organizations, users with different roles and 
 connections, which are used to test that data does not leak between them.
 
 \subsection{Test Suite}
-The test suite contains 66 tests in ten files, summarised in Table~\ref{tab:tests}. Besides
+The test suite contains 65 tests in ten files, summarised in Table~\ref{tab:tests}. Besides
 these tests, the script \texttt{tests/run\_evaluation.py} creates 120 artificial test cases
 and measures retrieval and prompt building with the real MiniLM embedding model; its design
 and results are presented in Chapter~5.
@@ -257,7 +257,7 @@ and results are presented in Chapter~5.
         \toprule
         \textbf{File} & \textbf{Tests} & \textbf{What is checked} \\
         \midrule
-        \texttt{test\_pages.py}           & 21 & Every page opens; SQLite upload accepts valid files and rejects others; chat shows the answer and its context; memory approval; change requests; a role must be chosen first; Employee is read-only; department changes need admin approval; read-only departments cannot request changes. \\[3pt]
+        \texttt{test\_pages.py}           & 20 & Every page opens; SQLite upload accepts valid files and rejects others; chat shows the answer and its context; memory approval; change requests; a role must be chosen first; Employee is read-only; department changes need admin approval; read-only departments cannot request changes. \\[3pt]
         \texttt{test\_changes.py}         & 12 & Classification of statements; refusal without permission; permissions per table and action; approval required; rejected requests change nothing; approval stops if the data has changed; revoked permissions; unsafe and oversized changes; masking and row limit; inserts and deletes. \\[3pt]
         \texttt{test\_memory\_store.py}   &  6 & New memories are pending; another organization is refused; versions are kept; approve, reject and delete; replacing a memory; lists and statistics. \\[3pt]
         \texttt{test\_rag\_pipeline.py}   &  6 & Detection of follow-up questions; table search for large databases; examples are stored and not shared between users; the index is rebuilt at start-up. \\[3pt]

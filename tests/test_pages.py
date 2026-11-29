@@ -44,7 +44,6 @@ def connected(client, tmp_path):
         ("/memories", "Memories"),
         ("/inspector", "Ask something first."),
         ("/knowledge", "Knowledge"),
-        ("/evaluation", "Evaluation"),
     ],
 )
 def test_pages_render(client, path, marker):
@@ -193,11 +192,12 @@ def test_first_visit_asks_for_user_type(client):
 
 
 def test_removed_pages_are_gone(client):
-    for path in ("/approvals", "/team"):
+    for path in ("/approvals", "/team", "/evaluation"):
         assert client.get(path).status_code == 404
     chat = client.get("/chat").text
     assert 'href="/approvals"' not in chat
     assert 'href="/team"' not in chat
+    assert 'href="/evaluation"' not in chat
 
 
 def test_employee_is_read_only(client, connected):
