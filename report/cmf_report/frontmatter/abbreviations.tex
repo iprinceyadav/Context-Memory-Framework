@@ -37,10 +37,8 @@
     SQL     & Structured Query Language \\[2pt]
     UI      & User Interface \\[2pt]
     \midrule
-    $S$     & First-stage memory relevance score \\[2pt]
-    $V, K, R, I, T$ & Vector, keyword, recency, importance and type sub-scores \\[2pt]
-    $w_V,\dots,w_T$ & Weights of the sub-scores in $S$ \\[2pt]
-    $\lambda$ & Reranker weight (\texttt{RERANK\_WEIGHT}) \\[2pt]
-    $B$     & Prompt token budget (\texttt{MEMORY\_TOKEN\_BUDGET}) \\[2pt]
+    $S$     & Relevance score of a memory before reranking \\[2pt]
+    $V, K, R, I, T$ & Meaning, keyword, recency, importance and type parts of $S$ \\[2pt]
+    $r$     & Relevance value from the reranking model \\[2pt]
     \bottomrule
 \end{longtable}

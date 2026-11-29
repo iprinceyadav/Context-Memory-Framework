@@ -10,32 +10,32 @@
     {\fontsize{16}{24}\selectfont\bfseries ABSTRACT\\[12pt]}
 \end{center}
 
-Large Language Models (LLMs) can translate plain-English questions into SQL, but a plain
-Natural Language to SQL (NL2SQL) pipeline breaks down inside an organization. Business
-rules such as ``revenue excludes cancelled orders'' are not in the schema, every session
-starts from zero, large schemas do not fit in a prompt, and executing model-written SQL on a
-live database is risky.
+Most of the data of an organization is kept in relational databases, but only people who
+know SQL can query it directly. Large Language Models (LLMs) can now convert a question
+written in plain English into an SQL query. However, such a system does not know the rules
+of the business, such as how revenue is calculated, it forgets earlier questions, it cannot
+send a very large database structure to the model, and the SQL it writes may change or
+expose data if it is run without checks.
 
-This project presents the \textbf{Context Memory Framework (CMF)}, a context-aware NL2SQL
-assistant built around a \textbf{persistent, governed context-memory layer}. CMF stores
-semantic, procedural and episodic memories plus structured working memory, keeps extracted
-memories \textit{pending} until a person approves them, versions and audits every change,
-and never stores one-time overrides as permanent rules. Memories, schema tables and past
-questions are indexed in \textbf{Qdrant} and retrieved by hybrid dense--sparse search with
-reciprocal rank fusion, a weighted first-stage score and a cross-encoder reranker, always
-after authorization filters. A token-budgeted context builder assembles a prioritized prompt
-that frames memories as untrusted data, and a deterministic \texttt{sqlglot} guard allows
-only one read query, or one single-table change that an admin must approve.
+This project, the \textbf{Context Memory Framework (CMF)}, addresses these problems. It is a
+question-answering system for relational databases that stores business knowledge as
+memories. A memory that the system learns from a conversation is kept only after a person
+approves it, and every change to a memory is recorded. For each question, the system selects
+the memories and database tables that are relevant and that the user is allowed to see,
+places them in the prompt in a fixed order of importance within a size limit, and asks the
+model for one SQL statement. Before anything runs, the statement is parsed and checked: a
+question may only read data, and a change to data must be approved by an administrator.
 
-The system is implemented with FastAPI, SQLAlchemy, Google Gemini and a server-rendered
-Jinja2/htmx interface. All 66 automated tests pass. On a 120-case synthetic benchmark, the
-current pipeline reaches Recall@3 of 0.79 and MRR of 0.73, includes the target business
-context in 97.5\% of built prompts, and shows no cross-tenant or cross-user memory leakage.
+The system was built with FastAPI, SQLAlchemy, the Qdrant vector database, sentence
+embedding models and Google Gemini, with a web interface for users. All 66 automated tests
+pass. On a benchmark of 120 test cases, the correct memory was among the top three results in
+79\% of the retrieval cases, the required information reached the prompt in 105 of the 108
+cases where this was checked, and no memory was shown to a user or organization that was
+not allowed to see it.
 
 \vspace{0.6cm}
 \noindent\textbf{Keywords:}\enspace Natural Language to SQL, Large Language Models,
-Context Engineering, Long-Term Memory, Retrieval-Augmented Generation, Hybrid Search,
-Reranking, SQL Guardrails, FastAPI.
+Memory, Information Retrieval, Prompt Design, Database Security, FastAPI.
 
 \endgroup
 \clearpage

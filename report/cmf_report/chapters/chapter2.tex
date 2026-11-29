@@ -2,208 +2,202 @@
 \chapter{Literature Review}
 
 \section{Introduction}
-This chapter reviews the research that the Context Memory Framework builds on. The project
-sits at the intersection of four lines of work. The first is \textit{Natural Language to
-SQL}, which has moved from task-specific neural parsers to prompting general-purpose Large
-Language Models. The second is \textit{retrieval}, in particular retrieval-augmented
-generation, dense and sparse retrieval, rank fusion and reranking. The third is
-\textit{memory for LLM-based agents}, which organizes what a system remembers across
-interactions. The fourth is the \textit{security} of LLM-integrated applications, where
-prompt injection and unsafe tool use are now well documented.
+This chapter reviews the earlier work on which the Context Memory Framework is built. The
+project draws on four areas of research. The first is Natural Language to SQL, which has
+moved from specially trained models to the use of general Large Language Models. The second is
+information retrieval, in particular retrieval-augmented generation and methods for finding
+and ranking relevant text. The third is memory for systems built on language models, which
+studies how such systems can remember information over many interactions. The fourth is the
+security of applications that use language models, where risks such as prompt injection are
+now well documented.
 
-Each of these areas solves part of the problem described in Chapter~1. NL2SQL research
-shows how to produce SQL from a question and a schema; retrieval research shows how to
-select relevant text from a large store; memory research shows how to keep and organize
-knowledge over time; and security research shows what can go wrong when model output is
-executed. The final section identifies what is missing when these pieces are used in
-isolation, which defines the contribution of this project.
+Each area solves a part of the problem described in Chapter~1. NL2SQL research shows how to
+produce SQL from a question and a database structure. Retrieval research shows how to find
+relevant items in a large collection. Memory research shows how to store and organise
+knowledge over time. Security research shows what can go wrong when the output of a model is
+executed. The last section of this chapter explains what is still missing when these areas
+are used separately.
 
 \section{Evolution of Natural Language to SQL}
 
 \subsection{Early Neural Approaches and Benchmarks}
-Translating questions into database queries is a long-standing problem in natural
+Translating questions into database queries is an old problem in the study of natural
 language interfaces to databases. Neural sequence-to-sequence models made the task
 data-driven. Seq2SQL \cite{zhong2017seq2sql} introduced the WikiSQL dataset and generated
-single-table queries, using reinforcement learning with query execution as a reward signal
-for the unordered parts of the query.
+queries over single tables, using the result of running the query as a reward signal during
+training.
 
-Spider \cite{yu2018spider} raised the difficulty by introducing a large, cross-domain
-benchmark of 10,181 questions and 5,693 unique complex SQL queries over 200 multi-table
-databases covering 138 domains, with databases in the test set unseen during training. This
-forced models to generalize to new schemas, joins, nesting and grouping rather than
-memorize a fixed database. BIRD \cite{li2023bird} moved closer to real enterprise use with
-12,751 question--SQL pairs over 95 large databases totalling 33.4\,GB across 37
-professional domains. BIRD explicitly provides \textit{external knowledge evidence} for
-many questions, recognizing that the meaning of a question frequently depends on domain
-knowledge that cannot be read from the schema.
+The Spider benchmark \cite{yu2018spider} made the task much harder. It contains 10,181
+questions and 5,693 different SQL queries over 200 databases from 138 domains, and the
+databases used for testing are not seen during training. A model must therefore work on new
+database structures and handle joins, nested queries and grouping. The BIRD benchmark
+\cite{li2023bird} moved closer to real business use, with 12,751 question and SQL pairs over
+95 large databases totalling 33.4\,GB across 37 professional domains. An important feature of
+BIRD is that many questions come with a short piece of external knowledge, called evidence,
+because the meaning of the question depends on domain knowledge that cannot be read from the
+database structure.
 
 \subsection{Schema Linking}
-A central sub-problem is \textit{schema linking}: deciding which tables and columns a
-question refers to. RESDSQL \cite{li2023resdsql} decouples schema linking from skeleton
-parsing and uses a ranking-enhanced encoder that keeps only the most relevant schema items
-in the model input. This idea, selecting a relevant subset of the schema before
-generation, is important for large schemas and is used in this project through vector
-search over table descriptions combined with foreign-key expansion.
+An important step in NL2SQL is schema linking, which means finding the tables and columns
+that a question refers to. RESDSQL \cite{li2023resdsql} separates schema linking from the
+generation of the query and keeps only the most relevant tables and columns in the input of
+the model. The same idea, choosing a small relevant part of the database structure before
+generating SQL, is used in this project for large databases.
 
 \section{Large Language Models for Text-to-SQL}
-With the arrival of large code-capable language models, NL2SQL moved from training
-specialized parsers to prompting. Rajkumar et al.\ \cite{rajkumar2022evaluating} evaluated
-Codex on Spider and found that a prompt containing the database's \texttt{CREATE TABLE}
-statements and a few sample rows gave competitive results without fine-tuning. DIN-SQL
-\cite{pourreza2023dinsql} decomposed the task into schema linking, query classification and
-decomposition, generation, and self-correction, showing that structuring the prompt
-pipeline improves accuracy. DAIL-SQL \cite{gao2023dailsql} systematically compared question
-representations, example selection and example organization for in-context learning, and
-showed that retrieving \textit{similar past question--SQL pairs} as examples is an effective
-form of context.
+With the arrival of large language models trained on code, NL2SQL moved from training
+special models to writing good prompts. Rajkumar et al.\ \cite{rajkumar2022evaluating} tested
+the Codex model on Spider and found that a prompt containing the table definitions and a few
+sample rows gave competitive results without any extra training. DIN-SQL
+\cite{pourreza2023dinsql} split the task into smaller steps, namely schema linking,
+classification of the question, generation and self-correction, and showed that this
+improves accuracy. DAIL-SQL \cite{gao2023dailsql} compared different ways of writing the
+prompt and of choosing examples, and showed that adding similar past questions together with
+their SQL is an effective way to help the model.
 
-These results share one message: with capable models, accuracy depends strongly on
-\textit{what} context is placed in the prompt and \textit{how} it is organized. They also
-share an assumption that the needed knowledge is contained in the schema, the question, the
-examples, or (in BIRD) an evidence string supplied with the benchmark. In an organization
-nobody supplies that evidence per question; it has to be remembered and retrieved.
+These studies point to one common lesson: when the model is capable, the quality of the
+answer depends strongly on what information is placed in the prompt and how it is arranged.
+They also assume that all required knowledge is present in the database structure, the
+question, the examples or, in BIRD, the evidence supplied with each question. Inside a real
+organization, nobody supplies this evidence with every question. It has to be remembered and
+found again when needed. Table~\ref{tab:nl2sql_survey} summarises these works.
 
 \begin{table}[H]
     \centering
     \small
-    \caption{Representative NL2SQL Work and the Context Each Approach Relies On}
-    \begin{tabular}{p{3.2cm} p{4.6cm} p{5.2cm}}
+    \caption{Representative NL2SQL Work and the Information Each Approach Uses}
+    \begin{tabular}{p{3.2cm} p{4.6cm} p{5.6cm}}
         \toprule
-        \textbf{Work} & \textbf{Main idea} & \textbf{Context used for generation} \\
+        \textbf{Work} & \textbf{Main idea} & \textbf{Information used to generate SQL} \\
         \midrule
-        Seq2SQL \cite{zhong2017seq2sql} & Seq2seq with RL on execution & Question + single table \\[4pt]
-        Spider \cite{yu2018spider}      & Cross-domain benchmark & Question + full schema \\[4pt]
-        RESDSQL \cite{li2023resdsql}    & Ranked schema filtering & Question + top schema items \\[4pt]
-        BIRD \cite{li2023bird}          & Large realistic databases & Question + schema + given evidence \\[4pt]
-        DIN-SQL \cite{pourreza2023dinsql} & Decomposed prompting & Question + schema links + sub-steps \\[4pt]
-        DAIL-SQL \cite{gao2023dailsql}  & Example selection study & Question + schema + similar examples \\[4pt]
-        \textbf{CMF (this work)}        & Governed memory layer & Question + selected schema + approved memories + examples + history \\
+        Seq2SQL \cite{zhong2017seq2sql} & Sequence model trained with query results & Question and one table \\[3pt]
+        Spider \cite{yu2018spider}      & Benchmark across many domains & Question and full database structure \\[3pt]
+        RESDSQL \cite{li2023resdsql}    & Keeps only relevant tables and columns & Question and selected structure \\[3pt]
+        BIRD \cite{li2023bird}          & Large, realistic databases & Question, structure and given evidence \\[3pt]
+        DIN-SQL \cite{pourreza2023dinsql} & Task split into smaller steps & Question, structure and intermediate steps \\[3pt]
+        DAIL-SQL \cite{gao2023dailsql}  & Study of prompt design and examples & Question, structure and similar examples \\[3pt]
+        \textbf{CMF (this work)}        & Reviewed memory of business knowledge & Question, selected structure, approved memories, examples and conversation history \\
         \bottomrule
     \end{tabular}
     \label{tab:nl2sql_survey}
 \end{table}
 
-\section{Retrieval-Augmented Generation and Hybrid Search}
+\section{Retrieval-Augmented Generation and Search Methods}
 
 \subsection{Retrieval-Augmented Generation}
-Lewis et al.\ \cite{lewis2020rag} introduced Retrieval-Augmented Generation (RAG), which
-combines a parametric generator with a non-parametric memory: a retriever selects passages
-from an external index and the generator conditions on them. RAG makes knowledge updatable
-without retraining and lets the system show which sources were used. CMF applies the same
-pattern, but the ``documents'' are short business memories, table descriptions and past
-question--SQL pairs rather than long passages.
+Lewis et al.\ \cite{lewis2020rag} introduced Retrieval-Augmented Generation (RAG). In RAG, a
+retriever first finds relevant passages in an external collection, and the language model
+then writes its answer using those passages. Knowledge can therefore be updated without
+retraining the model, and the sources used for an answer can be shown. CMF follows the same
+pattern, but the items it retrieves are short business memories, descriptions of tables and
+earlier questions with their SQL, rather than long documents.
 
-\subsection{Sparse and Dense Retrieval}
-Classical retrieval scores documents by term statistics. The BM25 function
-\cite{robertson2009bm25} weights each matching term by its inverse document frequency and a
-saturating function of its frequency in the document, so that repeated terms contribute
-with diminishing returns. Sparse methods are precise for exact identifiers such as column
-names (\texttt{invoice\_date}), which matter greatly in NL2SQL.
+\subsection{Keyword Search and Meaning-Based Search}
+Classical search methods compare the words of the query with the words of each document. The
+BM25 method \cite{robertson2009bm25} gives more weight to rare words and less extra weight to
+a word that is repeated many times in the same document. Keyword search is precise for exact
+names such as the column name \texttt{invoice\_date}, which are very common in database
+questions.
 
-Dense retrieval encodes queries and documents as vectors in a shared space. Dense Passage
-Retrieval \cite{karpukhin2020dpr} showed that a learned dual encoder can outperform BM25 for
-open-domain question answering. Sentence-BERT \cite{reimers2019sbert} produced sentence
-embeddings suitable for cosine-similarity search, and MiniLM \cite{wang2020minilm}
-distillation produced compact models; the \texttt{all-MiniLM-L6-v2} model used in this
-project produces 384-dimensional embeddings. Dense vectors capture paraphrases such as
-``uncollectible receivables'' versus ``write-offs'', but can miss exact tokens. Approximate
-nearest-neighbour indexes such as HNSW \cite{malkov2018hnsw} make dense search fast at scale
-and are used by vector databases such as Qdrant \cite{qdrantdocs}.
+Meaning-based search, also called dense retrieval, converts each text into a list of numbers
+called an embedding, so that texts with similar meaning have similar embeddings. Dense
+Passage Retrieval \cite{karpukhin2020dpr} showed that this approach can outperform BM25 for
+answering open-domain questions. Sentence-BERT \cite{reimers2019sbert} made it practical to
+compare sentences in this way, and MiniLM \cite{wang2020minilm} produced small and fast
+models. The \texttt{all-MiniLM-L6-v2} model used in this project turns a sentence into 384
+numbers. Meaning-based search can match ``uncollectible receivables'' with ``write-offs'',
+but it can miss exact words. Vector databases such as Qdrant \cite{qdrantdocs} use indexes
+such as HNSW \cite{malkov2018hnsw} to search millions of embeddings quickly.
 
-\subsection{Rank Fusion and Reranking}
-Because sparse and dense retrieval fail in different ways, they are often combined.
-Reciprocal Rank Fusion (RRF) \cite{cormack2009rrf} merges ranked lists without needing
-comparable scores:
+\subsection{Combining and Reordering Results}
+Because keyword search and meaning-based search make different mistakes, they are often used
+together. Reciprocal Rank Fusion (RRF) \cite{cormack2009rrf} combines two or more ranked lists
+using only the position of each item in each list:
 \begin{equation}
     \text{RRF}(d) = \sum_{r \in \mathcal{R}} \frac{1}{k + \text{rank}_r(d)}
 \end{equation}
-where $\mathcal{R}$ is the set of rankings and $k$ is a constant (60 in the original
-paper). Rank fusion is simple and robust, which is why it is offered natively by modern
-vector databases.
+Here $\mathcal{R}$ is the set of ranked lists, $\text{rank}_r(d)$ is the position of item $d$
+in list $r$, and $k$ is a constant, set to 60 in the original paper. An item that appears near
+the top of several lists receives a high combined score.
 
-A second stage then reorders a small candidate set with a more expensive model. Nogueira
-and Cho \cite{nogueira2019passage} showed that a BERT cross-encoder, which reads the query
-and the passage together, substantially improves passage ranking on MS MARCO
-\cite{bajaj2016msmarco}. The \texttt{cross-encoder/ms-marco-MiniLM-L-6-v2} reranker used in
-this project follows this design.
+A second step can then reorder a small number of top results with a slower but more accurate
+model. Nogueira and Cho \cite{nogueira2019passage} showed that a BERT model which reads the
+query and the passage together, called a cross-encoder, ranks passages much better on the MS
+MARCO dataset \cite{bajaj2016msmarco}. The reranking model used in this project,
+\texttt{ms-marco-MiniLM-L-6-v2}, follows this design.
 
-\section{Memory Architectures for LLM Agents}
+\section{Memory for Language Model Systems}
 
-\subsection{Cognitive Memory Categories}
-Cognitive psychology distinguishes \textit{semantic} memory (general facts and meanings)
-from \textit{episodic} memory (specific experienced events) \cite{tulving1972episodic}, and
-both from \textit{procedural} memory (how to do things). The CoALA framework
-\cite{sumers2023coala} applies this taxonomy to language agents, describing a short-term
-\textit{working memory} and long-term episodic, semantic and procedural memories, together
-with actions that retrieve from and write to them. CMF adopts this vocabulary directly:
-business definitions are semantic, formatting and column-usage preferences are procedural,
-notable analytical events are episodic, and the current conversation plus the last
-structured query form working memory.
+\subsection{Types of Memory}
+Psychology distinguishes semantic memory, which holds general facts and meanings, from
+episodic memory, which holds specific past events \cite{tulving1972episodic}, and both from
+procedural memory, which holds knowledge of how to do things. The CoALA framework
+\cite{sumers2023coala} applies these ideas to language-model agents and describes a
+short-term working memory together with long-term semantic, episodic and procedural memory.
+CMF uses the same terms. Business definitions are semantic memories, preferences about
+formatting and column use are procedural memories, notable past questions are episodic
+memories, and the current conversation together with the last query forms the working
+memory.
 
-\subsection{Retrieval from Long-Term Memory}
-Generative Agents \cite{park2023generative} store an agent's experiences in a memory stream
-and retrieve them by a combination of \textit{recency} (exponential decay), \textit{importance}
-(a score assigned when the memory is written) and \textit{relevance} (embedding similarity).
-MemGPT \cite{packer2023memgpt} treats the limited context window like main memory in an
-operating system and pages information in and out of external storage. Both show that what
-reaches the prompt should be selected by an explicit policy rather than by appending
-history.
+\subsection{Retrieving from Long-Term Memory}
+In the Generative Agents work \cite{park2023generative}, each agent stores its experiences in
+a memory stream and recalls them using three factors: how recent the memory is, how
+important it was judged to be when it was stored, and how similar it is to the current
+situation. MemGPT \cite{packer2023memgpt} treats the limited input size of the model like the
+main memory of a computer and moves information between it and external storage as needed.
+Both works show that the information placed in the prompt should be chosen by a clear rule
+rather than by simply adding the whole history.
 
-CMF's first-stage score follows the same principle, extending it with keyword overlap and
-a memory-type match, and adding a cross-encoder reranker. Unlike these agent systems, CMF
-operates in a multi-user organization, so memory retrieval must also respect ownership,
-sharing and database scope, and memories written by the model must be reviewed by people.
+The relevance score in CMF follows the same principle and adds two further factors, keyword
+overlap and memory type, followed by a reranking step. Unlike these agent systems, CMF works
+in an organization with many users. Retrieval must therefore also respect ownership, sharing
+and database scope, and memories proposed by the model must be checked by people.
 
-\section{Context Engineering and Long Prompts}
-Longer context windows do not guarantee that information is used. Liu et al.\
-\cite{liu2023lost} showed that models use information at the beginning and end of a long
-context more reliably than information in the middle (``lost in the middle''). This
-supports selecting a small, relevant context and placing the most important material in
-deliberate positions. In CMF, the system rules and the live schema always come first, the
-current question and the generation requirements always come last, and optional sections
-are admitted in priority order under a token budget.
+\section{Prompt Design and Long Inputs}
+A larger input size does not mean that the model uses all of its input equally well. Liu et
+al.\ \cite{liu2023lost} found that models use information at the beginning and at the end of
+a long input more reliably than information in the middle. This supports the practice of
+selecting a small, relevant set of information and placing the most important parts in fixed
+positions. In CMF, the system rules and the database structure always come first, and the
+current question and the instructions for writing SQL always come last.
 
-A second concern is the \textit{authority} of each part of the prompt. When retrieved text
-is mixed with instructions, the model cannot reliably tell them apart. Making the priority
-order explicit, and labelling retrieved memories as untrusted data, is a lightweight form of
-the separation that security research recommends.
+A further concern is the authority of each part of the prompt. When retrieved text is mixed
+with instructions, the model cannot always tell them apart. Stating the order of priority
+clearly and marking retrieved memories as data rather than instructions is a simple form of
+the separation that security researchers recommend.
 
 \section{Security of LLM-Generated SQL}
-Greshake et al.\ \cite{greshake2023indirect} demonstrated \textit{indirect prompt
-injection}: instructions planted in data that an LLM-integrated application later
-retrieves can take control of the model's behaviour. Pedro et al.\ \cite{pedro2023prompt}
-studied LLM-integrated web applications built with LangChain and showed
-\textit{prompt-to-SQL} injection attacks in which a user's natural-language input leads the
-model to generate destructive or data-leaking SQL. The OWASP Top~10 for LLM Applications
-\cite{owasp2023llm} lists prompt injection and excessive agency among the main risks of
-such systems.
+Greshake et al.\ \cite{greshake2023indirect} showed that instructions hidden in data which an
+application later retrieves can take control of the behaviour of the model. This is known as
+indirect prompt injection. Pedro et al.\ \cite{pedro2023prompt} studied web applications built
+with the LangChain library and showed attacks in which a user's natural-language input leads
+the model to produce SQL that destroys or leaks data. The OWASP Top~10 for LLM Applications
+\cite{owasp2023llm} lists prompt injection and excessive agency, that is, giving the model too
+much power to act, among the main risks of such systems.
 
-For NL2SQL, these findings mean that (i) stored memories are a persistent injection
-surface, (ii) instructions in the system prompt are not a sufficient defence, and (iii) the
-application should limit what generated statements can do independently of the model.
-Parsing SQL into an abstract syntax tree, as the \texttt{sqlglot} library does
-\cite{sqlglotdocs}, allows a deterministic classification of each statement before
-execution. Human approval for any change that modifies data limits the agency of the
-model to proposing, not executing.
+For NL2SQL, these findings lead to three conclusions. Stored memories are a lasting place
+where harmful instructions could hide. Instructions in the prompt alone are not a sufficient
+defence. The application should therefore limit what a generated statement can do,
+independently of the model. Parsing SQL into a tree structure, as the \texttt{sqlglot} library
+does \cite{sqlglotdocs}, allows each statement to be classified by fixed rules before it runs,
+and requiring a person to approve every change to data means that the model can only propose
+changes, never make them.
 
 \section{Literature Gap}
-The reviewed work provides strong individual components but leaves a gap for NL2SQL
-inside organizations:
-\begin{itemize}[leftmargin=*, topsep=4pt, itemsep=4pt]
-    \item NL2SQL research assumes that external knowledge is given with each question
-          \cite{li2023bird}; it does not address how such knowledge is captured from
-          conversations, reviewed, versioned and kept current.
-    \item Agent memory systems \cite{park2023generative, packer2023memgpt} rank memories by
-          relevance, recency and importance but do not combine ranking with multi-tenant
-          authorization, human approval and explicit superseding of outdated rules.
-    \item Hybrid retrieval and reranking \cite{cormack2009rrf, nogueira2019passage} are
-          rarely applied jointly to business memories, schema tables and past question
-          examples in one pipeline whose decisions are visible to the user.
-    \item Security work describes prompt and SQL injection risks
-          \cite{greshake2023indirect, pedro2023prompt} but few NL2SQL prototypes integrate
-          a deterministic statement planner, read-only execution, masking and approved,
-          re-validated data changes.
-\end{itemize}
-The Context Memory Framework addresses this gap with a single, inspectable pipeline that
-combines governed long-term memory, authorization-first hybrid retrieval, prioritized
-context assembly and deterministic SQL guardrails.
+The work reviewed above provides strong individual methods, but some needs of NL2SQL inside an
+organization are not covered. NL2SQL research assumes that external knowledge is supplied with
+each question \cite{li2023bird} and does not address how such knowledge can be captured from
+conversations, checked by people, versioned and kept up to date. Memory systems for agents
+\cite{park2023generative, packer2023memgpt} rank memories by relevance, recency and
+importance, but they do not combine this ranking with access control for many organizations,
+human approval and the replacement of outdated rules. Keyword search, meaning-based search and
+reranking \cite{cormack2009rrf, nogueira2019passage} are rarely applied together to business
+memories, table descriptions and past questions in one process whose decisions are visible to
+the user. Finally, security research describes the risks of prompt injection and SQL
+injection \cite{greshake2023indirect, pedro2023prompt}, but few NL2SQL prototypes include a
+rule-based statement checker, read-only execution, masking of private columns and approved,
+rechecked changes to data.
+
+The Context Memory Framework addresses this gap with a single process that can be inspected
+step by step and that combines reviewed long-term memory, retrieval limited by access rights,
+an ordered prompt and rule-based SQL checks.

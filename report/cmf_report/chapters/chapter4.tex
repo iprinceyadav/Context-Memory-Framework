@@ -2,57 +2,56 @@
 \chapter{Implementation and Testing}
 
 \section{Tools and Technologies}
-The implementation stack was chosen for clarity, type safety and the ability to run the
-whole system on one development machine:
+The system is written in Python. The tools were chosen because they are widely used, well
+documented and able to run the whole system on a single computer.
 
-\begin{itemize}[leftmargin=*, topsep=4pt, itemsep=4pt]
-    \item \textbf{FastAPI} \cite{fastapi}: request routing, dependency injection for database
-          sessions, background tasks for memory extraction, automatic OpenAPI documentation,
-          and a lifespan hook that checks the vector index at start-up.
-    \item \textbf{SQLAlchemy 2} \cite{sqlalchemydocs}: declarative models for the platform
-          database, and engines plus schema inspection for PostgreSQL, MySQL and SQLite target
-          databases.
-    \item \textbf{Pydantic v2 and pydantic-settings} \cite{pydanticdocs}: request and response
-          schemas, validation of extracted memories, and typed configuration loaded from
-          \texttt{.env}.
-    \item \textbf{sqlglot} \cite{sqlglotdocs}: dialect-aware SQL parsing for the statement
-          planner, and safe construction of preview and sampling queries.
-    \item \textbf{sentence-transformers} \cite{sbertdocs}: the \texttt{all-MiniLM-L6-v2}
-          embedding model and the \texttt{ms-marco-MiniLM-L-6-v2} cross-encoder, both loaded
-          lazily on first use.
-    \item \textbf{Qdrant} \cite{qdrantdocs} through \texttt{qdrant-client}: three collections
-          with named dense and sparse vectors and server-side reciprocal rank fusion, embedded
-          on disk at \texttt{./vector\_store} unless \texttt{VECTOR\_STORE\_URL} is set.
-    \item \textbf{Google Gemini} \cite{geminidocs} through \texttt{google-generativeai}:
-          separate model names for SQL generation, answer writing and memory extraction.
-    \item \textbf{Jinja2 and htmx} \cite{htmxdocs}: server-rendered pages with partial
-          updates; the only custom JavaScript (47 lines) handles panel toggling,
-          Enter-to-send, copying SQL and closing modals.
-    \item \textbf{pytest} \cite{pytestdocs} with FastAPI's test client for automated tests.
-\end{itemize}
+FastAPI \cite{fastapi} is the web framework. It handles the routes, gives each request its
+own database session, runs the memory-suggestion step in the background after a response has
+been sent, and generates documentation for the API automatically. SQLAlchemy \cite{sqlalchemydocs}
+is used both to define the tables of the platform database and to connect to PostgreSQL,
+MySQL and SQLite target databases and read their structure. Pydantic \cite{pydanticdocs}
+checks the data of every request and response, checks the memories suggested by the model,
+and reads the settings from the \texttt{.env} file. The sqlglot library \cite{sqlglotdocs}
+parses SQL in the dialect of each database; it is used to check statements and to build the
+queries for previews and samples safely.
 
-\section{Request Pipeline Implementation}
-The \texttt{ask} handler in \texttt{app/api/chat.py} implements the flow of
-Figure~\ref{fig:dataflow}. It validates that the question is not empty, authorizes the
-user, resolves the target database and conversation, and stores the user message before
-any LLM call so that the turn is never lost. Context building is wrapped in a
-\texttt{try} block: if it fails, the handler logs a warning and calls a schema-only SQL
-prompt instead, so a retrieval failure degrades quality but does not break the answer.
+For search, the sentence-transformers library \cite{sbertdocs} provides the
+\texttt{all-MiniLM-L6-v2} embedding model and the \texttt{ms-marco-MiniLM-L-6-v2} reranking
+model. Both are loaded only when they are first needed. Qdrant \cite{qdrantdocs} stores the
+embeddings in three collections. By default it runs inside the application and keeps its data
+in the folder \texttt{./vector\_store}, but it can also be used as a separate server. Google
+Gemini \cite{geminidocs} is reached through the \texttt{google-generativeai} package, and a
+separate model name can be set for writing SQL, writing answers and suggesting memories.
 
-After SQL generation the handler calls \texttt{plan\_sql}. Refused statements return the
-outcome \texttt{not\_allowed} with the planner's message; change statements are passed to
-the change service; reads are executed by the connector. The answer is written by the
-summary model, and if that call fails the handler falls back to \texttt{describe\_results},
-which reports the row count and totals and averages of numeric columns. Finally the handler
-saves the assistant message with its context trace, saves a \texttt{QueryMemory} whose SQL
-template has string literals replaced by \texttt{'?'}, indexes it as an example, and
-schedules memory extraction as a FastAPI background task.
+The web pages are produced on the server with Jinja2 templates, and the htmx library
+\cite{htmxdocs} updates parts of a page without reloading it. The only custom JavaScript, 47
+lines long, opens and closes panels, sends a message when Enter is pressed, copies SQL and
+closes dialog boxes. The tests are written with pytest \cite{pytestdocs} and use the test
+client provided by FastAPI.
 
-Listing~\ref{lst:read} shows how reads are executed. The transaction is rolled back in a
-\texttt{finally} block whatever the statement did, and one extra row is fetched to detect
-truncation.
+\section{Handling a Question}
+The function \texttt{ask} in \texttt{app/api/chat.py} carries out the steps shown in
+Figure~\ref{fig:dataflow}. It first rejects an empty question, checks the user, finds the
+target database and the conversation, and saves the user's message before calling the
+language model, so that the message is kept even if a later step fails. Building the prompt
+is placed inside a \texttt{try} block. If it fails, the function records a warning and uses a
+simpler prompt that contains only the database structure, so an error in retrieval makes the
+answer less informed but does not stop it.
 
-\begin{lstlisting}[language=Python, caption={Guarded read in \texttt{DatabaseConnector}}, label={lst:read}]
+After the model returns SQL, the function calls the SQL checker \texttt{plan\_sql}. A refused
+statement is answered with the reason given by the checker. A change is passed to the change
+service. A read is run by the database connector, and the answer is written by the summary
+model. If that call fails, the function uses \texttt{describe\_results}, which reports the
+number of rows and the totals and averages of numeric columns. At the end, the function saves
+the answer with a record of how the prompt was built, saves the query record with string
+values replaced by \texttt{'?'}, stores the question as an example, and schedules the memory
+suggestion step in the background.
+
+Listing~\ref{lst:read} shows how a read query is run. The transaction is always rolled back
+in the \texttt{finally} block, whatever the statement did, so a read can never leave a change
+behind. One extra row is fetched to tell whether the result was cut off at the row limit.
+
+\begin{lstlisting}[language=Python, caption={Running a read query in \texttt{DatabaseConnector}}, label={lst:read}]
 def read(self, engine: Engine, query: str, max_rows: int) -> tuple[list[dict], bool]:
     with engine.connect() as conn:
         transaction = conn.begin()
@@ -68,108 +67,102 @@ def read(self, engine: Engine, query: str, max_rows: int) -> tuple[list[dict], b
             transaction.rollback()
 \end{lstlisting}
 
-\subsection{Schema Introspection}
-When a database is connected or first queried, the connector inspects every table's
-columns and foreign keys and records each foreign key as a \texttt{references} entry such as
-\texttt{customers.id}. It then samples distinct values of text columns (at most 200 tables,
-12 columns per table, scanning 1,000 rows), skipping foreign-key and sensitive columns, and
-keeps the list only if there are at most 20 distinct values of at most 40 characters each.
-These values appear in the prompt (for example \texttt{status: delivered | pending |
-shipped}), which helps the model write correct filter literals. The schema is cached under
-the SHA-256 fingerprint of the connection identity and indexed into the
-\texttt{schema\_tables} collection.
+\subsection{Reading the Database Structure}
+When a database is connected or first queried, the connector reads the columns and foreign
+keys of every table. Each foreign key is stored as a reference such as \texttt{customers.id}.
+The connector then collects sample values from short text columns. It looks at most at 200
+tables, 12 columns per table and 1,000 rows per column, skips foreign-key columns and private
+columns, and keeps the list only when there are at most 20 different values, each at most 40
+characters long. These values are shown in the prompt, for example
+\texttt{status: delivered | pending | shipped}, which helps the model use the correct values
+in filters. The structure is stored under its hash key and its tables are added to the vector
+database.
 
-\section{Memory Store and Extraction}
+\section{Memory Store and Memory Suggestions}
 
 \subsection{Memory Store}
-\texttt{MemoryStore} implements creation, update, approval, rejection, expiry, superseding,
-deletion, listing, statistics, version history and audit trail. Every operation first loads
-the memory through an authorization check that returns HTTP 404 for unknown or deleted
-memories and HTTP 403 for memories of another organization or another user's personal
-memory. Creation checks for duplicates (identical normalized text or cosine similarity of
-at least 0.96 with an active memory of the same user) and returns the existing memory
-instead of creating a new one. Every state change is committed together with an audit
-entry and then synchronized to the vector index, which keeps \texttt{approved},
-\texttt{pending} and \texttt{superseded} memories and removes the others.
+The class \texttt{MemoryStore} creates, edits, approves, rejects, expires, replaces and
+deletes memories, and returns lists, statistics, version histories and audit logs. Before
+any action, it loads the memory and checks access: an unknown or deleted memory gives the
+HTTP error 404, and a memory from another organization or another user's personal memory
+gives the error 403. Before creating a memory, it looks for a duplicate, meaning an active
+memory of the same user with the same text or with a meaning similarity of at least 0.96, and
+returns the existing memory instead of creating a new one. Each change is saved together with
+an audit entry and is then copied to the vector database. Approved, pending and superseded
+memories are kept in the vector database, and all others are removed from it.
 
-\subsection{Extraction}
-\texttt{MemoryExtractor} sends the last user and assistant turn to the extraction model
-with a prompt that defines the three memory types, forbids storing result rows, sensitive
-values or credentials, forbids inferring rules only from generated SQL, and asks for strict
-JSON. The response is parsed, invalid items are dropped, types, scopes and visibilities are
-normalized to allowed values, and each item is validated with the \texttt{ExtractedMemory}
-Pydantic model. Listing~\ref{lst:override} shows the override check that runs before the
-LLM is called.
+\subsection{Memory Suggestions}
+The class \texttt{MemoryExtractor} sends the latest question and answer to the model with
+instructions that describe the three types of memory. The instructions forbid storing result
+rows, private values or passwords, forbid inventing rules from the generated SQL alone, and
+ask for the answer in JSON format. The reply is parsed, invalid items are dropped, values such
+as the type and scope are corrected to allowed values, and each item is checked with a
+Pydantic model. Listing~\ref{lst:override} shows the check for one-time requests, which runs
+before the model is called.
 
-\begin{lstlisting}[language=Python, caption={One-time override check in \texttt{MemoryExtractor.extract}}, label={lst:override}]
+\begin{lstlisting}[language=Python, caption={Skipping one-time requests in \texttt{MemoryExtractor.extract}}, label={lst:override}]
 latest_message = user_texts[-1]
 if is_override(latest_message) and not is_rule_change(latest_message):
     logger.info("Detected one-query temporary override; skipping permanent rule extraction.")
     return []
 \end{lstlisting}
 
-During ingestion, an item marked as a correction with a subject triggers a conflict search:
-approved or pending memories of the same user with the same subject whose embedding
-similarity to the new content is below 0.85 are treated as contradicted. The first such
-memory is superseded by the new one, which stays pending until reviewed.
+When a suggested memory is marked as a correction and has a subject, the system looks for
+approved or pending memories of the same user with the same subject whose meaning is clearly
+different, with a similarity below 0.85. The first such memory is marked as superseded and the
+new memory replaces it. The new memory still waits for approval.
 
-\section{Hybrid Retrieval and the RAG Index}
+\section{Search and the Vector Database}
 
-\subsection{Vector Store}
-\texttt{VectorStore} wraps the Qdrant client behind a lock and creates collections lazily
-with a named 384-dimensional cosine dense vector and a named sparse vector with the IDF
-modifier. Sparse vectors are built in \texttt{text.py}: each term is mapped to an index by
-the first eight hex digits of its MD5 hash, and document term weights follow the BM25
-saturation $tf\,(k_1+1)/(tf+k_1)$ with $k_1 = 1.2$, while query terms have weight 1. A
-search issues one dense and one sparse prefetch with the same payload filter and fuses them
-with \texttt{Fusion.RRF}. If the client cannot be created, the store reports itself
-unavailable and every caller falls back to database scans.
+\subsection{Vector Database}
+The class \texttt{VectorStore} wraps the Qdrant client and creates each collection when it is
+first used. Each item stores two kinds of vector: a 384-number embedding for meaning-based
+search, and a keyword vector for word-based search. The keyword vector is built in
+\texttt{text.py}. Each word is given a fixed position computed from a hash of the word, and its
+weight grows with the number of times it appears but more slowly for repeated words, as in
+BM25 with the constant $k_1 = 1.2$. Qdrant then gives rare words more weight. A search runs
+both kinds of search with the same access filter and combines the results with reciprocal
+rank fusion. If the Qdrant client cannot be created, the store reports that it is unavailable
+and every caller falls back to reading the platform database.
 
-\subsection{Index Synchronization}
-\texttt{indexer.py} keeps three collections consistent with the platform database:
-\texttt{memories} is updated on every memory change, \texttt{schema\_tables} receives one
-point per table on schema sync (with a deterministic UUIDv5 identifier), and
-\texttt{query\_examples} receives each successfully answered question with its masked SQL.
-On start-up, \texttt{ensure\_index} compares each collection's point count with the
-expected number of rows and rebuilds any collection that differs.
+\subsection{Keeping the Index Up to Date}
+The file \texttt{indexer.py} keeps the three collections in step with the platform database.
+The \texttt{memories} collection is updated after every change to a memory. The
+\texttt{schema\_tables} collection receives one item per table whenever a database structure
+is read. The \texttt{query\_examples} collection receives every successfully answered question
+together with its SQL. When the application starts, \texttt{ensure\_index} compares the number
+of items in each collection with the number of matching rows in the platform database and
+rebuilds any collection that does not match.
 
 \subsection{Ranking}
-The \texttt{MemoryRetriever.rank} method applies authorization filters, fetches vector
-candidates, applies status and validity checks, removes duplicate content, computes the five
-sub-scores of Section~3.5 and calls the reranker. Listing~\ref{lst:rerank} shows the
-combination of the reranker score with the first-stage score.
+The method \texttt{MemoryRetriever.rank} applies the access rules, gets the candidates from
+the vector database, checks status and validity dates, removes memories with the same text,
+calculates the five parts of the score described in Section~3.5 and calls the reranking
+model. The embedding model and the reranking model are each wrapped in a small class that can
+be replaced at run time. The tests use this to replace them with simple versions that need no
+download.
 
-\begin{lstlisting}[language=Python, caption={Combining the cross-encoder score with the first-stage score}, label={lst:rerank}]
-weight = settings.RERANK_WEIGHT
-for item, score in zip(scored, scores):
-    item["first_stage_score"] = item["combined_score"]
-    item["rerank_score"] = round(score, 4)
-    item["combined_score"] = round(weight * score + (1 - weight) * item["combined_score"], 4)
-\end{lstlisting}
+\section{Prompt Builder}
+The method \texttt{ContextBuilder.build} returns the prompt together with a record of how it
+was built. The record lists every memory that was used with its five scores and its reranking
+value, every memory that was left out with the reason, the size limit and the size used, the
+tables that were chosen and how, the search text that was actually used and the examples that
+were included. This record is saved with the answer and is what the Inspector page shows.
 
-Both the embedder and the reranker are wrapped in provider classes that can be replaced at
-runtime. The test configuration replaces them with a deterministic 64-dimensional hash
-embedder and a token-overlap scorer.
+A second method builds the prompt for the plain-English answer. It includes at most 20 result
+rows, a short summary of each column (minimum, maximum, total and average for numbers, and the
+number of different values and the most common values otherwise), the business definitions
+and preferences that were applied, and the names of hidden columns. It asks the model to begin
+with one sentence that answers the question directly, to add at most three short
+observations, and never to mention SQL or invent numbers.
 
-\section{Context Builder}
-\texttt{ContextBuilder.build} returns the final prompt together with a
-\texttt{context\_debug} record containing every retrieved memory with its five sub-scores
-and rerank score, every excluded memory with its reason, the token budget and tokens used,
-the selected schema tables and selection mode, the retrieval query actually used, the vector
-store mode, and the examples included. This record is stored with the assistant message and
-is what the Context Inspector displays. A second method builds the answer prompt: it
-includes at most 20 result rows, per-column statistics (minimum, maximum, total and average
-for numeric columns; distinct count and most common values otherwise), the business
-definitions and preferences that were applied, and the list of masked columns, and asks for
-one direct sentence followed by at most three insights without mentioning SQL.
+\section{SQL Checker and Change Requests}
+The function \texttt{plan\_sql} returns a plan that contains the cleaned SQL, the kind of
+statement (read, update, insert or delete), the tables used, the table to be changed and the
+parsed statement, or an error message if the statement is not allowed.
+Listing~\ref{lst:plan} shows the rules for updates and deletes.
 
-\section{SQL Guard and Change Service}
-\texttt{plan\_sql} returns a \texttt{SqlPlan} with the cleaned SQL, the kind
-(\texttt{read}, \texttt{update}, \texttt{insert} or \texttt{delete}), the tables, the
-target table and the parsed statement, or an error message. Listing~\ref{lst:plan} shows
-the checks applied to updates and deletes.
-
-\begin{lstlisting}[language=Python, caption={Checks for \texttt{UPDATE} and \texttt{DELETE} in \texttt{plan\_sql}}, label={lst:plan}]
+\begin{lstlisting}[language=Python, caption={Rules for \texttt{UPDATE} and \texttt{DELETE} in \texttt{plan\_sql}}, label={lst:plan}]
 if kind in ("update", "delete"):
     if statement.args.get("from") or statement.args.get("joins") or statement.args.get("using"):
         plan.error = "Changes that join other tables aren't supported. Name the rows directly."
@@ -179,102 +172,102 @@ if kind in ("update", "delete"):
         return plan
 \end{lstlisting}
 
-\texttt{ChangeService.propose} refuses the change if data changes are disabled, if there is
-no saved connection, or if the user lacks permission. It builds a \texttt{COUNT(*)} query and
-a five-row sample query with the same \texttt{WHERE} condition using sqlglot (for inserts it
-counts the listed \texttt{VALUES} or the rows of the source query), refuses zero-row and
-over-limit changes, masks the sample for non-admins and stores the request. \texttt{approve}
-re-plans the stored SQL, recounts, and calls \texttt{connector.write}, which raises
-\texttt{RowCountMismatch} and rolls back if the driver reports a different number of
-affected rows. Failures are stored on the request with status \texttt{failed}.
+The method \texttt{ChangeService.propose} refuses a change if changes are turned off, if there
+is no saved connection, or if the user has no permission. Otherwise it uses sqlglot to build a
+query that counts the matching rows and a query that fetches the first five of them, using the
+same \texttt{WHERE} condition as the change. For an insert it counts the listed rows or the
+rows returned by the source query. A change that matches no rows or more than 50 rows is
+refused. The sample rows are masked for users who are not administrators, and the request is
+saved. The method \texttt{approve} checks the stored SQL again, counts the rows again and calls
+\texttt{connector.write}. This function raises an error and rolls back if the database reports
+a different number of changed rows. A failure is stored with the request and its status is set
+to \texttt{failed}.
 
 \section{Web Interface}
-The web interface starts with a landing page where the visitor chooses a role (Section
-3.7.3), followed by the database connection page and the workspace pages: Ask (the chat
-assistant), Memories, Requests (administrators only), Inspector, Knowledge and Evaluation.
-Workspace pages redirect to the landing page until a role has been chosen. State is held in
-three HTTP-only cookies: the chosen role's user, the saved connection and the last
-conversation. htmx requests receive HTML fragments, and out-of-band swaps refresh the context
-panel, the conversation list and the badges that count pending memories and pending change
-requests. SQLite files can be uploaded (they must start with the SQLite header and be at most
-50\,MB) and are stored under \texttt{UPLOAD\_DIR} with a random suffix.
-Figures~\ref{fig:ui_landing}--\ref{fig:ui_requests} are screenshots of the running
-application.
+The web interface starts with a landing page on which the visitor chooses a role
+(Section~3.7.3). After that, the visitor connects a database and uses the main pages: Ask,
+where questions are typed; Memories; Requests, which only administrators see; Inspector;
+Knowledge; and Evaluation. The main pages send the visitor back to the landing page until a
+role has been chosen. The chosen user, the connected database and the last conversation are
+remembered in three browser cookies. When a page is updated with htmx, the server returns only
+the changed part, and it also refreshes the side panel, the list of conversations and the
+counters for pending memories and pending change requests. An SQLite database file can be
+uploaded if it starts with the SQLite file header and is not larger than 50\,MB; it is saved
+in the upload folder under a name with a random ending.
+Figures~\ref{fig:ui_landing} to~\ref{fig:ui_requests} are screenshots of the running system.
 
 \begin{figure}[H]
     \centering
-    \figimg{0.48\textwidth}{ui_landing.png}{Landing page: choosing one of the six roles.}{fig:ui_landing}\hfill
-    \figimg{0.48\textwidth}{ui_connect.png}{Database connection page (by path or upload).}{fig:ui_connect}
+    \figimg{0.48\textwidth}{ui_landing.png}{Landing page with the six roles.}{fig:ui_landing}\hfill
+    \figimg{0.48\textwidth}{ui_connect.png}{Page for connecting a database by path or by upload.}{fig:ui_connect}
 \end{figure}
 
 \begin{figure}[H]
     \centering
-    \figimg{0.48\textwidth}{ui_chat_finance.png}{Ask page for the Finance role; there is no Requests tab.}{fig:ui_chat_finance}\hfill
-    \figimg{0.48\textwidth}{ui_knowledge.png}{Knowledge page for entering a business rule manually.}{fig:ui_knowledge}
+    \figimg{0.48\textwidth}{ui_chat_finance.png}{Ask page for the Finance role, which has no Requests page.}{fig:ui_chat_finance}\hfill
+    \figimg{0.48\textwidth}{ui_knowledge.png}{Knowledge page for entering a business rule by hand.}{fig:ui_knowledge}
 \end{figure}
 
-When a department role asks for a change, the chat shows the preview and states that an
-administrator must approve it. The request then appears on the administrator's Requests page
-(Figure~\ref{fig:ui_requests}) with the requesting role, the original question, the
-assignments, the rows that would change and Apply and Discard buttons. Both buttons call
-the same approval and rejection handlers as the JSON API, so the recount and row-count
-checks of Section~4.6 apply. The request in the figure was created through
-\texttt{ChangeService.propose} as the Finance user with a hand-written statement
-(\texttt{UPDATE orders SET status = 'cancelled' WHERE id = 1}), because no LLM was used
-while taking screenshots; it was not applied.
+When a user in a department role asks for a change, the chat shows the preview and explains
+that an administrator must approve it. The request then appears on the administrator's
+Requests page (Figure~\ref{fig:ui_requests}). The page shows the role that made the request,
+the original question, the values to be changed, the rows that would change, and the buttons
+Apply and Discard. Both buttons call the same approval and rejection functions as the JSON
+API, so the checks described in Section~4.6 always apply. The request shown in the figure was
+created by calling \texttt{ChangeService.propose} as the Finance user with a statement written
+by hand (\texttt{UPDATE orders SET status = 'cancelled' WHERE id = 1}), because the language
+model was not used while the screenshots were taken. The request was not applied.
 
 \begin{figure}[H]
     \centering
-    \figimg{0.72\textwidth}{ui_requests.png}{Administrator's Requests page with a pending change from the Finance role.}{fig:ui_requests}
+    \figimg{0.72\textwidth}{ui_requests.png}{Requests page of the administrator with a pending change from the Finance role.}{fig:ui_requests}
 \end{figure}
 
-The JSON API is documented automatically by FastAPI (Figure~\ref{fig:ui_swagger}); the full
-endpoint list is given in Appendix~\ref{app:api}.
+FastAPI also produces documentation pages for the JSON API automatically
+(Figure~\ref{fig:ui_swagger}). The full list of API routes is given in
+Appendix~\ref{app:api}.
 
 \begin{figure}[H]
     \centering
-    \figimg{0.52\textwidth}{ui_swagger.png}{Automatically generated OpenAPI documentation of the JSON API.}{fig:ui_swagger}
+    \figimg{0.52\textwidth}{ui_swagger.png}{Automatically generated documentation of the JSON API.}{fig:ui_swagger}
 \end{figure}
 
 \section{Testing Methodology}
 
 \subsection{Test Environment}
-The automated tests in \texttt{tests/} run without network access, API keys or model
-downloads. Fixtures in \texttt{conftest.py} replace the embedding model with a
-64-dimensional hash embedder, the reranker with a token-overlap scorer and Qdrant with an
-in-memory instance, and use an in-memory SQLite platform database. All LLM calls are
-patched with fixed responses. The fixtures provide two organizations, users with different
-roles and two database connections, which are used for isolation tests.
+The automated tests in the \texttt{tests} folder run without an internet connection, an API
+key or any model download. The shared test setup in \texttt{conftest.py} replaces the
+embedding model with a simple 64-number embedding computed from a hash, replaces the
+reranking model with a score based on shared words, runs Qdrant in memory and uses an
+in-memory SQLite platform database. Every call to the language model is replaced with a fixed
+reply. The setup also creates two organizations, users with different roles and two database
+connections, which are used to test that data does not leak between them.
 
 \subsection{Test Suite}
-Table~\ref{tab:tests} summarises the suite. In total pytest collects 66 test cases in ten
-files.
+The test suite contains 66 tests in ten files, summarised in Table~\ref{tab:tests}. Besides
+these tests, the script \texttt{tests/run\_evaluation.py} creates 120 artificial test cases
+and measures retrieval and prompt building with the real MiniLM embedding model; its design
+and results are presented in Chapter~5.
 
 \begin{table}[H]
     \centering
     \small
     \caption{Automated Test Suite}
-    \small
     \begin{tabular}{p{5.0cm} p{0.9cm} p{8.8cm}}
         \toprule
-        \textbf{File} & \textbf{Tests} & \textbf{What is verified} \\
+        \textbf{File} & \textbf{Tests} & \textbf{What is checked} \\
         \midrule
-        \texttt{test\_pages.py}           & 21 & All pages render; upload accepts SQLite and rejects other files; chat renders answer and context; memory approval; change-request flow; first visit asks for a role; Employee is read-only; a department change needs admin approval; read-only departments cannot request changes. \\[3pt]
-        \texttt{test\_changes.py}         & 12 & Planner classification; permission refusal; grant per table and action; approval required; rejected requests change nothing; approval stops if data changed; revoked grants; unsafe and oversized changes; masking and row cap; inserts and deletes. \\[3pt]
-        \texttt{test\_memory\_store.py}   &  6 & Pending default; cross-org denial; versioning; approve/reject/delete; supersede; listing and statistics. \\[3pt]
-        \texttt{test\_rag\_pipeline.py}   &  6 & Follow-up detection and rewritten retrieval; vector table search for large schemas; examples indexed and not shared between users; stale index rebuilt at start-up. \\[3pt]
-        \texttt{test\_security.py}        &  6 & Cross-tenant, cross-user and connection isolation; viewer cannot share; SQL guard blocks writes; delete clears embedding. \\[3pt]
-        \texttt{test\_failures.py}        &  4 & Extraction failure returns empty; chat survives retrieval failure; missing memory returns 404; code fences stripped. \\[3pt]
-        \texttt{test\_retrieval.py}       &  4 & Only approved memories returned; inactive excluded; superseded recall; duplicates and conflicts. \\[3pt]
-        \texttt{test\_extraction.py}      &  3 & One-time override not extracted; definition extracted; rule change detected. \\[3pt]
-        \texttt{test\_api.py}             &  2 & End-to-end API demonstration flows; evaluation results endpoint. \\[3pt]
-        \texttt{test\_context\_builder.py}&  2 & All prompt sections combined; token budget respected. \\
+        \texttt{test\_pages.py}           & 21 & Every page opens; SQLite upload accepts valid files and rejects others; chat shows the answer and its context; memory approval; change requests; a role must be chosen first; Employee is read-only; department changes need admin approval; read-only departments cannot request changes. \\[3pt]
+        \texttt{test\_changes.py}         & 12 & Classification of statements; refusal without permission; permissions per table and action; approval required; rejected requests change nothing; approval stops if the data has changed; revoked permissions; unsafe and oversized changes; masking and row limit; inserts and deletes. \\[3pt]
+        \texttt{test\_memory\_store.py}   &  6 & New memories are pending; another organization is refused; versions are kept; approve, reject and delete; replacing a memory; lists and statistics. \\[3pt]
+        \texttt{test\_rag\_pipeline.py}   &  6 & Detection of follow-up questions; table search for large databases; examples are stored and not shared between users; the index is rebuilt at start-up. \\[3pt]
+        \texttt{test\_security.py}        &  6 & No leaks between organizations, users or connections; viewers cannot share; the SQL checker blocks writes; deleting a memory removes its embedding. \\[3pt]
+        \texttt{test\_failures.py}        &  4 & A failed suggestion step returns nothing; chat still works if retrieval fails; a missing memory returns 404; code fences are removed from SQL. \\[3pt]
+        \texttt{test\_retrieval.py}       &  4 & Only approved memories are returned; inactive ones are left out; superseded memories for history questions; duplicates and conflicts. \\[3pt]
+        \texttt{test\_extraction.py}      &  3 & One-time requests are not stored; definitions are suggested; rule changes are detected. \\[3pt]
+        \texttt{test\_api.py}             &  2 & Complete demonstration flows through the API; benchmark results route. \\[3pt]
+        \texttt{test\_context\_builder.py}&  2 & All prompt sections are combined; the size limit is respected. \\
         \bottomrule
     \end{tabular}
     \label{tab:tests}
 \end{table}
-
-\subsection{Retrieval Benchmark}
-In addition to the functional tests, \texttt{tests/run\_evaluation.py} builds a synthetic
-dataset of 120 cases and measures retrieval and context assembly with the real MiniLM
-embedder. Its design and results are presented in Chapter~5.
