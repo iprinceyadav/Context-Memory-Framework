@@ -1,7 +1,7 @@
 % CHAPTER 4 - IMPLEMENTATION AND TESTING
 \chapter{Implementation and Testing}
 
-\section{Tools and Technologies}
+\section{Tools and Technologies Used}\label{sec:tools}
 The system is written in Python. The tools were chosen because they are widely used, well
 documented and able to run the whole system on a single computer.
 
@@ -29,7 +29,11 @@ lines long, opens and closes panels, sends a message when Enter is pressed, copi
 closes dialog boxes. The tests are written with pytest \cite{pytestdocs} and use the test
 client provided by FastAPI.
 
-\section{Handling a Question}
+\section{Implementation Details}\label{sec:implementation}
+This section describes how each part of the design in Chapter~\ref{ch:design} was
+implemented.
+
+\subsection{Handling a Question}
 The function \texttt{ask} in \texttt{app/api/chat.py} carries out the steps shown in
 Figure~\ref{fig:dataflow}. It first rejects an empty question, checks the user, finds the
 target database and the conversation, and saves the user's message before calling the
@@ -67,7 +71,7 @@ def read(self, engine: Engine, query: str, max_rows: int) -> tuple[list[dict], b
             transaction.rollback()
 \end{lstlisting}
 
-\subsection{Reading the Database Structure}
+\subsubsection*{Reading the Database Structure}
 When a database is connected or first queried, the connector reads the columns and foreign
 keys of every table. Each foreign key is stored as a reference such as \texttt{customers.id}.
 The connector then collects sample values from short text columns. It looks at most at 200
@@ -78,9 +82,8 @@ characters long. These values are shown in the prompt, for example
 in filters. The structure is stored under its hash key and its tables are added to the vector
 database.
 
-\section{Memory Store and Memory Suggestions}
-
-\subsection{Memory Store}
+\subsection{Memory Store and Memory Suggestions}
+\subsubsection*{Memory Store}
 The class \texttt{MemoryStore} creates, edits, approves, rejects, expires, replaces and
 deletes memories, and returns lists, statistics, version histories and audit logs. Before
 any action, it loads the memory and checks access: an unknown or deleted memory gives the
@@ -91,7 +94,7 @@ returns the existing memory instead of creating a new one. Each change is saved 
 an audit entry and is then copied to the vector database. Approved, pending and superseded
 memories are kept in the vector database, and all others are removed from it.
 
-\subsection{Memory Suggestions}
+\subsubsection*{Memory Suggestions}
 The class \texttt{MemoryExtractor} sends the latest question and answer to the model with
 instructions that describe the three types of memory. The instructions forbid storing result
 rows, private values or passwords, forbid inventing rules from the generated SQL alone, and
@@ -112,9 +115,8 @@ approved or pending memories of the same user with the same subject whose meanin
 different, with a similarity below 0.85. The first such memory is marked as superseded and the
 new memory replaces it. The new memory still waits for approval.
 
-\section{Search and the Vector Database}
-
-\subsection{Vector Database}
+\subsection{Search and the Vector Database}
+\subsubsection*{Vector Database}
 The class \texttt{VectorStore} wraps the Qdrant client and creates each collection when it is
 first used. Each item stores two kinds of vector: a 384-number embedding for meaning-based
 search, and a keyword vector for word-based search. The keyword vector is built in
@@ -125,7 +127,7 @@ both kinds of search with the same access filter and combines the results with r
 rank fusion. If the Qdrant client cannot be created, the store reports that it is unavailable
 and every caller falls back to reading the platform database.
 
-\subsection{Keeping the Index Up to Date}
+\subsubsection*{Keeping the Index Up to Date}
 The file \texttt{indexer.py} keeps the three collections in step with the platform database.
 The \texttt{memories} collection is updated after every change to a memory. The
 \texttt{schema\_tables} collection receives one item per table whenever a database structure
@@ -134,15 +136,15 @@ together with its SQL. When the application starts, \texttt{ensure\_index} compa
 of items in each collection with the number of matching rows in the platform database and
 rebuilds any collection that does not match.
 
-\subsection{Ranking}
+\subsubsection*{Ranking}
 The method \texttt{MemoryRetriever.rank} applies the access rules, gets the candidates from
 the vector database, checks status and validity dates, removes memories with the same text,
-calculates the five parts of the score described in Section~3.5 and calls the reranking
+calculates the five parts of the score described in Section~\ref{sec:retrieval-design} and calls the reranking
 model. The embedding model and the reranking model are each wrapped in a small class that can
 be replaced at run time. The tests use this to replace them with simple versions that need no
 download.
 
-\section{Prompt Builder}
+\subsection{Prompt Builder}
 The method \texttt{ContextBuilder.build} returns the prompt together with a record of how it
 was built. The record lists every memory that was used with its five scores and its reranking
 value, every memory that was left out with the reason, the size limit and the size used, the
@@ -156,7 +158,7 @@ and preferences that were applied, and the names of hidden columns. It asks the 
 with one sentence that answers the question directly, to add at most three short
 observations, and never to mention SQL or invent numbers.
 
-\section{SQL Checker and Change Requests}
+\subsection{SQL Checker and Change Requests}\label{sec:sql-checker}
 The function \texttt{plan\_sql} returns a plan that contains the cleaned SQL, the kind of
 statement (read, update, insert or delete), the tables used, the table to be changed and the
 parsed statement, or an error message if the statement is not allowed.
@@ -183,9 +185,9 @@ saved. The method \texttt{approve} checks the stored SQL again, counts the rows 
 a different number of changed rows. A failure is stored with the request and its status is set
 to \texttt{failed}.
 
-\section{Web Interface}
+\subsection{Web Interface}
 The web interface starts with a landing page on which the visitor chooses a role
-(Section~3.7.3). After that, the visitor connects a database and uses the main pages: Ask,
+(Section~\ref{sec:safety-design}). After that, the visitor connects a database and uses the main pages: Ask,
 where questions are typed; Memories; Requests, which only administrators see; Inspector;
 and Knowledge. The main pages send the visitor back to the landing page until a
 role has been chosen. The chosen user, the connected database and the last conversation are
@@ -213,7 +215,7 @@ that an administrator must approve it. The request then appears on the administr
 Requests page (Figure~\ref{fig:ui_requests}). The page shows the role that made the request,
 the original question, the values to be changed, the rows that would change, and the buttons
 Apply and Discard. Both buttons call the same approval and rejection functions as the JSON
-API, so the checks described in Section~4.6 always apply. The request shown in the figure was
+API, so the checks described in Section~\ref{sec:sql-checker} always apply. The request shown in the figure was
 created by calling \texttt{ChangeService.propose} as the Finance user with a statement written
 by hand (\texttt{UPDATE orders SET status = 'cancelled' WHERE id = 1}), because the language
 model was not used while the screenshots were taken. The request was not applied.
@@ -232,7 +234,7 @@ Appendix~\ref{app:api}.
     \figimg{0.52\textwidth}{ui_swagger.png}{Automatically generated documentation of the JSON API.}{fig:ui_swagger}
 \end{figure}
 
-\section{Testing Methodology}
+\section{Testing Methods}\label{sec:testing-methods}
 
 \subsection{Test Environment}
 The automated tests in the \texttt{tests} folder run without an internet connection, an API
@@ -244,16 +246,13 @@ reply. The setup also creates two organizations, users with different roles and 
 connections, which are used to test that data does not leak between them.
 
 \subsection{Test Suite}
-The test suite contains 65 tests in ten files, summarised in Table~\ref{tab:tests}. Besides
-these tests, the script \texttt{tests/run\_evaluation.py} creates 120 artificial test cases
-and measures retrieval and prompt building with the real MiniLM embedding model; its design
-and results are presented in Chapter~5.
+The test suite contains 65 tests in ten files, summarised in Table~\ref{tab:tests}.
 
 \begin{table}[H]
     \centering
     \small
     \caption{Automated Test Suite}
-    \begin{tabular}{p{5.0cm} p{0.9cm} p{8.8cm}}
+    \begin{tabular}{L{5.0cm} L{0.9cm} L{8.8cm}}
         \toprule
         \textbf{File} & \textbf{Tests} & \textbf{What is checked} \\
         \midrule
@@ -271,3 +270,21 @@ and results are presented in Chapter~5.
     \end{tabular}
     \label{tab:tests}
 \end{table}
+
+\subsection{Retrieval Benchmark}
+Besides these tests, the script \texttt{tests/run\_evaluation.py} creates 120 artificial test
+cases and measures retrieval and prompt building with the real MiniLM embedding model. Its
+design is described in Section~\ref{sec:results-analysis}.
+
+\section{Test Results}\label{sec:test-results}
+The complete test suite was run with the command \texttt{pytest tests/}. All 65 tests passed
+in 9.62 seconds. The eight warnings that were reported include a notice that the Gemini Python
+package used by the project is no longer maintained. The tests cover the safety behaviour that
+the benchmark does not measure, including the refusal of multiple statements, changes to the
+table structure, changes that join tables and changes without a \texttt{WHERE} clause; the use
+of permissions; the second check at approval time; the hiding of private columns for users
+who are not administrators; the read-only behaviour of the Employee and HR roles; and the need
+for administrator approval for changes requested by department roles.
+
+The results of the retrieval benchmark, which measures how well memories are found and
+placed in the prompt, are analysed in Chapter~\ref{ch:results}.

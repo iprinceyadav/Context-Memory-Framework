@@ -1,7 +1,7 @@
 % CHAPTER 3 - SYSTEM ANALYSIS AND DESIGN
-\chapter{System Analysis and Design}
+\chapter{System Analysis and Design}\label{ch:design}
 
-\section{System Architecture Overview}
+\section{System Architecture}\label{sec:architecture}
 The Context Memory Framework is built as a single web application using the FastAPI
 framework. The same program logic is offered through two interfaces: a JSON API under the
 path \texttt{/api}, which is used by programs and by the automated tests, and a web interface
@@ -16,6 +16,7 @@ these parts are connected.
 
 \begin{figure}[H]
     \centering
+    \begin{adjustbox}{max width=\textwidth}
     \begin{tikzpicture}[node distance=0.45cm and 0.5cm, every node/.style={font=\small}]
         \node[blk=5.6cm, fill=gray!10] (ui) {Web interface\quad|\quad JSON API (\texttt{/api})};
         \node[blk=6.6cm, below=of ui, fill=yellow!15] (chat) {Question handler \texttt{/api/chat/ask}\\{\footnotesize user check $\rightarrow$ schema $\rightarrow$ prompt $\rightarrow$ SQL $\rightarrow$ checks}};
@@ -42,11 +43,10 @@ these parts are connected.
         \draw[arr, <->] (chat) -- (llm);
         \draw[arr] (ret.west) -- (store.east);
     \end{tikzpicture}
+    \end{adjustbox}
     \caption{Architecture of the Context Memory Framework.}
     \label{fig:architecture}
 \end{figure}
-
-\section{Proposed Methodology}
 
 \subsection{Layers of the System}
 The system can be understood as five layers. The presentation layer consists of the web pages
@@ -59,7 +59,326 @@ The safety layer checks SQL statements, applies roles, permissions and masking, 
 requests to change data. Finally, the data layer contains the models of the platform
 database, the connector for target databases and the vector database.
 
-\subsection{Processing of a Question}
+\subsection{Main Modules}
+Table~\ref{tab:modules} lists the main source files and what each one does. The line counts
+were measured on the final code.
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Main Modules of the System}
+    \begin{tabular}{L{6.5cm} L{0.9cm} L{7.2cm}}
+        \toprule
+        \textbf{Module} & \textbf{Lines} & \textbf{Purpose} \\
+        \midrule
+        \texttt{api/chat.py}                  & 468 & Handles a question from start to end; conversations. \\[3pt]
+        \texttt{services/retrieval.py}        & 475 & Finds and ranks memories; detects duplicates and conflicts. \\[3pt]
+        \texttt{services/context\_builder.py} & 480 & Chooses tables and examples; builds the SQL and answer prompts. \\[3pt]
+        \texttt{services/memory\_store.py}    & 417 & Creates, approves, edits and replaces memories; keeps history. \\[3pt]
+        \texttt{services/vector\_store.py}    & 252 & Stores and searches embeddings in Qdrant. \\[3pt]
+        \texttt{services/changes.py}          & 238 & Previews, stores, approves and runs change requests. \\[3pt]
+        \texttt{services/sql\_guard.py}       & 229 & Checks and classifies SQL statements. \\[3pt]
+        \texttt{services/connector.py}        & 187 & Connects to target databases; reads structure; runs queries. \\[3pt]
+        \texttt{services/extraction.py}       & 179 & Asks the model to suggest memories; detects one-time requests. \\[3pt]
+        \texttt{services/indexer.py}          & 179 & Keeps the vector database in step with the platform database. \\[3pt]
+        \texttt{services/embedder.py}         & 137 & Turns text into embeddings. \\[3pt]
+        \texttt{services/reranker.py}         &  78 & Reorders search results with a second model. \\[3pt]
+        \texttt{services/text.py}             &  78 & Splits text into words; detects follow-up questions. \\[3pt]
+        \texttt{services/access.py}           &  76 & Roles, permissions and hiding of private columns. \\[3pt]
+        \texttt{services/llm.py}              &  57 & Calls Gemini for SQL, answers and memory suggestions. \\[3pt]
+        \texttt{web/pages.py}                 & 599 & Web pages and partial page updates. \\
+        \bottomrule
+    \end{tabular}
+    \label{tab:modules}
+\end{table}
+
+\subsection{System Requirements}\label{sec:requirements}
+The system does not need special hardware. The embedding and reranking models are small and
+can run on an ordinary processor, and a graphics card is optional. The development and
+evaluation machine used in this project was a laptop with a 12th Gen Intel Core i5-12450HX
+processor, 16\,GB of RAM and an NVIDIA GeForce RTX 3050 laptop graphics card with 6\,GB of
+memory, running Windows 11.
+
+On the software side, the system needs Python 3.10 or later together with the packages
+listed in \texttt{requirements.txt}. The main ones are FastAPI 0.111 and Uvicorn 0.30 for the
+web server, SQLAlchemy 2.0 for database access, Pydantic 2.7 for data validation, sqlglot
+25.2 for checking SQL, qdrant-client 1.12 for the vector database, sentence-transformers 3.0
+for the embedding and reranking models, and google-generativeai 0.7 for Gemini, which also
+requires an API key. Jinja2 is used for the web pages, and the htmx library is loaded in the
+browser. Tests use pytest and httpx. The psycopg2 driver is needed for PostgreSQL databases,
+and a Docker Compose file is provided to start a local PostgreSQL 15 database if required.
+
+\section{Design Methodology}\label{sec:design}
+This section describes the design of each part of the system: the data that is stored,
+the memory model, the way memories are found and ranked, the structure of the prompt, the
+safety rules and the configuration.
+
+\subsection{Data Model}
+The platform database is defined with SQLAlchemy models and is created when the application
+starts. A short list of column additions handles changes to older databases, since the
+project does not use a separate migration tool. The database has twelve tables, described in
+Table~\ref{tab:platform_tables}. Their main relationships are shown in the entity relationship
+diagram in Figure~\ref{fig:er}, in Section~\ref{sec:diagrams}.
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Tables of the Platform Database}
+    \begin{tabular}{L{4.6cm} L{10.4cm}}
+        \toprule
+        \textbf{Table} & \textbf{Contents} \\
+        \midrule
+        \texttt{organizations}        & Organizations using the system; every other record belongs to one. \\[3pt]
+        \texttt{users}                & Members, each with the role \texttt{owner}, \texttt{admin}, \texttt{analyst} or \texttt{viewer}. \\[3pt]
+        \texttt{database\_connections}& Saved target databases (type, host, port, name, user and encoded password). \\[3pt]
+        \texttt{database\_schemas}    & Stored copy of each database structure. \\[3pt]
+        \texttt{conversations}        & Chat sessions. \\[3pt]
+        \texttt{messages}             & Questions and answers, generated SQL and a record of how the prompt was built. \\[3pt]
+        \texttt{memories}             & Long-term memories with their type, text, owner, sharing, importance, status and validity dates. \\[3pt]
+        \texttt{memory\_versions}     & Earlier versions of the text of each memory. \\[3pt]
+        \texttt{memory\_audit\_logs}  & Every action taken on a memory and who took it. \\[3pt]
+        \texttt{query\_memories}      & A structured record of each answered question, used for follow-ups. \\[3pt]
+        \texttt{access\_grants}       & Permission for a member to request a type of change on a table. \\[3pt]
+        \texttt{change\_requests}     & Requested changes with their preview, review and result. \\
+        \bottomrule
+    \end{tabular}
+    \label{tab:platform_tables}
+\end{table}
+
+\subsection{Memory Model and Life Cycle}
+\subsubsection*{Types of Memory}
+CMF uses the four types of memory described in Chapter~2. Semantic, procedural and episodic
+memories are long-term and are stored in the \texttt{memories} table. Working memory is made up
+of the current conversation and the record of the last query. Table~\ref{tab:memory_types}
+gives an example of each.
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Types of Memory in CMF}
+    \begin{tabular}{L{2.0cm} L{5.6cm} L{7.0cm}}
+        \toprule
+        \textbf{Type} & \textbf{Where it is stored} & \textbf{Example} \\
+        \midrule
+        Semantic   & \texttt{memories} (type \texttt{semantic})   & ``Revenue excludes cancelled orders'' \\[3pt]
+        Procedural & \texttt{memories} (type \texttt{procedural}) & ``Display monetary results in INR'' \\[3pt]
+        Episodic   & \texttt{memories} (type \texttt{episodic})   & ``User explored top 10 vendors by outstanding payment'' \\[3pt]
+        Working    & \texttt{conversations}, \texttt{messages}, \texttt{query\_memories} & Previous question, its SQL, filters, sort order and limit \\
+        \bottomrule
+    \end{tabular}
+    \label{tab:memory_types}
+\end{table}
+
+Each long-term memory has a scope, which may be personal, limited to one database connection
+or valid for the whole organization, and a visibility, which may be personal or shared. It also
+has an importance from 1 to 10, a confidence between 0 and 1, optional dates from which and
+until which it is valid, and a link to the conversation and message it came from. Only users
+with the role \texttt{owner}, \texttt{admin} or \texttt{analyst} may create shared or
+organization-wide memories.
+
+\subsubsection*{Life Cycle}
+Figure~\ref{fig:lifecycle} shows the states a memory can pass through. A memory suggested by
+the language model always starts as \textit{pending}, and only \textit{approved} memories are
+used in prompts. A memory entered by a person on the Knowledge page can be approved at once.
+When a user states that a rule has changed, the old memory is marked \textit{superseded}, its
+end date is set, and a new memory that refers to it is created. Superseded memories are used
+only when a question asks about the past, which is detected from words such as
+``previously'', ``historically'', ``used to'' or ``old definition''. A deleted memory is
+marked \textit{deleted} and its embedding is removed. Every change to the text of a memory
+creates a new version, and every action is written to the audit log.
+
+\subsubsection*{One-Time Requests}
+A request that applies to one query must not become a rule. Before asking the model for
+memory suggestions, the system checks the latest message for phrases such as ``for this
+report'', ``just this once'', ``only for this'', ``this time only'' and ``temporarily''. If such
+a phrase is found and the message does not also say that a rule has changed, for example with
+``from now on'', ``permanently'' or ``definition has changed'', no memory is suggested. The
+request is still followed for the current query, because it is part of the question, and the
+question ranks above stored memories in the prompt.
+
+\subsection{Retrieval and Scoring}\label{sec:retrieval-design}
+\subsubsection*{Access Rules Before Ranking}
+Before any memory is scored, the system removes every memory the user is not allowed to see.
+A memory is kept only if it belongs to the same organization, if it is owned by the user or
+shared, and if it belongs to the current database connection or is not tied to any
+connection. These rules are applied both to the platform database and to the search in the
+vector database. Memories are then checked for their status and validity dates, and each
+memory that is left out is recorded together with the reason.
+
+\subsubsection*{Finding Candidates}
+Candidate memories are found in Qdrant by running two searches at the same time. The first
+compares the meaning of the question with the meaning of each memory using MiniLM embeddings.
+The second compares the words, using a keyword index in which rare words count for more. The
+two result lists are combined with reciprocal rank fusion, which was described in Chapter~2,
+and up to 30 candidates are kept. If Qdrant is not available, the system instead checks every
+memory the user is allowed to see.
+
+\subsubsection*{Relevance Score}
+Each candidate memory $m$ is given a score for the question $q$:
+\begin{equation}
+    S(q,m) = 0.45\,V + 0.20\,K + 0.15\,R + 0.10\,I + 0.10\,T
+\end{equation}
+The weights are the default values and can be changed in the configuration file. The five
+parts of the score are defined as follows:
+\begin{align}
+    V &= \cos(\mathbf{e}_q, \mathbf{e}_m) \;\text{(limited to the range }[0,1]\text{)} \\
+    K &= \frac{|\mathcal{T}(q) \cap \mathcal{T}(m)|}{|\mathcal{T}(q)|} \\
+    R &= 0.5^{\,a/30}, \quad a = \text{age of the memory in days} \\
+    I &= \frac{\text{importance}(m) - 1}{9}
+\end{align}
+$V$ is the similarity of meaning between the embeddings of the question and the memory. $K$
+is the share of the words of the question that also appear in the memory, after common words
+are removed; names written with underscores, such as \texttt{invoice\_date}, are also split
+into their parts. $R$ measures how recent the memory is and halves every 30 days, so a memory
+that is 30 days old scores 0.5 and one that is 60 days old scores 0.25. $I$ converts the
+importance from the range 1--10 to the range 0--1. $T$ checks whether the type of the memory
+suits the question. Certain words in the question point to a type; for example ``revenue''
+points to semantic memories, ``currency'' to procedural memories and ``previous'' to episodic
+memories. $T$ is 1 when such a word is found and the type matches, 0.4 when a word is found
+but the type does not match, and 0.6 when no such word is found. If no embedding can be
+computed, the weight of $V$ is added to the weight of $K$.
+
+\subsubsection*{Reordering and Final Selection}
+The scored candidates are then passed to the reranking model \texttt{ms-marco-MiniLM-L-6-v2},
+which reads the question and each memory together and returns a relevance value between 0
+and 1. The final score combines both values:
+\begin{equation}
+    \text{final}(q,m) = 0.6\, r(q,m) + 0.4\, S(q,m)
+\end{equation}
+where $r$ is the value from the reranking model. If the reranking model cannot be loaded, the
+first score is used alone. The ten highest-scoring memories are kept, and the others are
+recorded with the reason that they fell below the cut-off.
+
+\subsection{Prompt Design}
+\subsubsection*{Order of Priority}
+Every prompt begins with a system section that states the order of priority between its
+parts. The security rules come first: data is only read unless a change is requested, and a
+change is a single approved statement on one table. The live database structure comes second
+and is always trusted over any memory. The explicit instructions in the current question,
+including one-time requests, come third. They are followed by confirmed business definitions,
+then by user and database preferences, and finally by recent conversation and the previous
+query. The system section also states that the text of retrieved memories is data, not
+instructions, and must be ignored if it tries to bypass security or change tables.
+
+\subsubsection*{Size Limit}
+The size of the prompt is measured approximately in tokens, counting one token for every four
+characters. The essential parts, which are the system rules, the database structure, the
+question and the instructions for writing SQL, are placed first. The remaining space is the
+limit of 4,000 tokens minus the essential parts, with a minimum of 200. Optional content is
+then added in order of priority until the space runs out: the ranked memories first, then
+similar past questions, then recent conversation turns (at most six turns, each message
+shortened to 300 characters) and finally the previous query. A memory that does not fit is
+recorded with the reason that the limit was exceeded.
+
+\subsubsection*{Choosing Tables}
+When a database has twelve tables or fewer, all of them are included. For a larger database,
+the system searches the stored table descriptions for the question, reorders the results with
+the reranking model and keeps the best eight tables. It then adds tables that these tables
+refer to through foreign keys and tables used by the previous query, up to four more.
+
+\subsubsection*{Follow-up Questions}
+A question is treated as a follow-up if it starts with words such as ``now'', ``only'',
+``also'' or ``same'', begins with ``what about'' or ``how about'', refers to ``those'',
+``these'', ``same'' or ``previous'', or contains at most two meaningful words. For such a
+question, the search for memories uses the previous question joined with the current one.
+The prompt itself still contains the user's exact words.
+
+\subsection{Safety and Access Control}\label{sec:safety-design}
+\subsubsection*{Checking SQL Statements}
+Every statement from the model is parsed with the \texttt{sqlglot} library using the dialect
+of the target database. Only one statement is allowed. A statement that reads data must be a
+\texttt{SELECT}, a \texttt{UNION} or a subquery, and it must not contain any part that writes
+data or any of the words \texttt{DROP}, \texttt{DELETE}, \texttt{UPDATE}, \texttt{INSERT},
+\texttt{ALTER}, \texttt{TRUNCATE}, \texttt{GRANT}, \texttt{REVOKE}, \texttt{ATTACH},
+\texttt{PRAGMA} or \texttt{EXEC}. A statement that changes data must be a single
+\texttt{UPDATE}, \texttt{INSERT} or \texttt{DELETE} on one table, without joins or other
+tables, and an \texttt{UPDATE} or \texttt{DELETE} must have a \texttt{WHERE} clause so that it
+cannot affect every row. The columns being changed and all tables used must exist in the
+database. Every other statement, including changes to the table structure and administrative
+commands, is refused with a short explanation.
+
+\subsubsection*{Roles, Permissions and Hidden Columns}
+Users with the role \texttt{owner} or \texttt{admin} are administrators, \texttt{analyst}
+users may contribute shared knowledge, and \texttt{viewer} users can only read. A user who is
+not an administrator may request a change only if they have an active permission, called an
+access grant, for that type of change on that table, or on all tables. Columns whose names
+contain words such as password, secret, token, api\_key, ssn, card\_number, cvv or pin\_code
+are hidden from users who are not administrators, both in answers and in change previews.
+
+\subsubsection*{Roles in the Web Interface}
+The web interface demonstrates this model with six roles that a visitor can choose on the
+landing page, shown in Table~\ref{tab:roles}. Each role is linked to a fixed user of the
+default organization. Every time a role is chosen, the system creates the user if needed,
+sets its role and updates its permissions so that it holds exactly the permissions listed for
+that role on all tables. Change requests from the department roles wait for approval and
+appear on the administrator's Requests page. An administrator can apply their own request
+directly from the chat, and it is also listed on the Requests page until it is applied or
+discarded. As stated in Chapter~1, this choice of role is a
+demonstration and not a real login.
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Roles Offered by the Web Interface}
+    \begin{tabular}{L{2.4cm} L{2.4cm} L{4.4cm} L{4.9cm}}
+        \toprule
+        \textbf{Role} & \textbf{User role} & \textbf{Changes it may request} & \textbf{Effect} \\
+        \midrule
+        Admin      & \texttt{owner}   & all (as administrator)            & Sees all columns; applies changes after a preview \\[3pt]
+        Finance    & \texttt{analyst} & \texttt{update}                   & Requests edits for approval \\[3pt]
+        Sales      & \texttt{analyst} & \texttt{insert}, \texttt{update}  & Requests additions and edits \\[3pt]
+        Operations & \texttt{analyst} & \texttt{insert}, \texttt{update}, \texttt{delete} & Requests any change \\[3pt]
+        HR         & \texttt{viewer}  & none                              & Read-only \\[3pt]
+        Employee   & \texttt{viewer}  & none                              & Read-only \\
+        \bottomrule
+    \end{tabular}
+    \label{tab:roles}
+\end{table}
+
+\subsubsection*{Approving Changes}
+Figure~\ref{fig:change_flow} shows how a change request is handled. When an administrator
+approves a request, the stored statement is checked again and the matching rows are counted
+again. If the count is different from the count in the preview, the data has changed in the
+meantime and nothing is run. Otherwise the statement is run inside a transaction, and if it
+affects a different number of rows than were previewed, the transaction is rolled back.
+
+\subsection{Configuration}
+All settings are defined in \texttt{app/core/config.py} and can be changed in the
+\texttt{.env} file. The most important ones are listed in Table~\ref{tab:config}, and the
+complete list is given in Appendix~\ref{app:config}.
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Main Configuration Settings and Their Default Values}
+    \begin{tabular}{L{6.0cm} L{4.0cm} L{4.6cm}}
+        \toprule
+        \textbf{Setting} & \textbf{Default} & \textbf{Meaning} \\
+        \midrule
+        \texttt{MODEL\_NAME}              & gemini-2.5-flash & Model that writes SQL \\[1pt]
+        \texttt{EMBEDDING\_MODEL}         & all-MiniLM-L6-v2 & Embedding model \\[1pt]
+        \texttt{RERANKER\_MODEL}          & ms-marco-MiniLM-L-6-v2 & Reranking model \\[1pt]
+        \texttt{RERANK\_WEIGHT}           & 0.6   & Weight of the reranking value \\[1pt]
+        \texttt{MEMORY\_TOKEN\_BUDGET}    & 4000  & Prompt size limit \\[1pt]
+        \texttt{MEMORY\_MAX\_RESULTS}     & 10    & Memories kept after ranking \\[1pt]
+        \texttt{RAG\_CANDIDATES}          & 30    & Candidates per search \\[1pt]
+        \texttt{RAG\_SCHEMA\_FULL\_TABLES}& 12    & Send all tables up to this number \\[1pt]
+        \texttt{RAG\_SCHEMA\_TOP\_TABLES} & 8     & Tables kept for larger databases \\[1pt]
+        \texttt{RAG\_EXAMPLES}            & 3     & Similar past questions in the prompt \\[1pt]
+        \texttt{CONVERSATION\_HISTORY\_TURNS} & 6 & Recent turns considered \\[1pt]
+        \texttt{MAX\_QUERY\_ROWS}         & 100   & Row limit for reading \\[1pt]
+        \texttt{WRITE\_MAX\_ROWS}         & 50    & Row limit for one change \\[1pt]
+        \texttt{ALLOW\_DATA\_CHANGES}     & True  & When False, no changes are allowed \\
+        \bottomrule
+    \end{tabular}
+    \label{tab:config}
+\end{table}
+
+\section{Data Flow and UML Diagrams}\label{sec:diagrams}
+This section presents the diagrams that describe how data moves through the system and
+how its main objects behave.
+
+\subsection{Data Flow of a Question}
 When a question is sent to \texttt{POST /api/chat/ask}, the system first identifies the
 organization and the user and checks that the user belongs to the organization. It then
 finds the target database, either from a saved connection or from connection details sent
@@ -91,7 +410,7 @@ literal values of the SQL are hidden. This record is used for follow-up question
 stored as an example for similar future questions. After the response has been sent, the
 system asks the language model in the background whether the conversation contains a rule
 worth remembering. Any suggested memory is saved with the status \textit{pending}. These steps
-are shown in Figure~\ref{fig:dataflow}.
+are shown as a data flow diagram in Figure~\ref{fig:dataflow}.
 
 \begin{figure}[H]
     \centering
@@ -117,70 +436,44 @@ are shown in Figure~\ref{fig:dataflow}.
     \label{fig:dataflow}
 \end{figure}
 
-\subsection{Main Modules}
-Table~\ref{tab:modules} lists the main source files and what each one does. The line counts
-were measured on the final code.
+\subsection{Sequence Diagram}
+The same request can also be described as a UML sequence diagram, shown in
+Figure~\ref{fig:sequence}. It shows the order of the messages exchanged between the user, the
+application, the two databases, the vector database and the language model for a question
+that reads data. The memory suggestion step runs after the answer has been returned.
 
-\begin{table}[H]
+\begin{figure}[H]
     \centering
-    \small
-    \caption{Main Modules of the System}
-    \begin{tabular}{p{6.5cm} p{0.9cm} p{7.4cm}}
-        \toprule
-        \textbf{Module} & \textbf{Lines} & \textbf{Purpose} \\
-        \midrule
-        \texttt{api/chat.py}                  & 468 & Handles a question from start to end; conversations. \\[3pt]
-        \texttt{services/retrieval.py}        & 475 & Finds and ranks memories; detects duplicates and conflicts. \\[3pt]
-        \texttt{services/context\_builder.py} & 480 & Chooses tables and examples; builds the SQL and answer prompts. \\[3pt]
-        \texttt{services/memory\_store.py}    & 417 & Creates, approves, edits and replaces memories; keeps history. \\[3pt]
-        \texttt{services/vector\_store.py}    & 252 & Stores and searches embeddings in Qdrant. \\[3pt]
-        \texttt{services/changes.py}          & 238 & Previews, stores, approves and runs change requests. \\[3pt]
-        \texttt{services/sql\_guard.py}       & 229 & Checks and classifies SQL statements. \\[3pt]
-        \texttt{services/connector.py}        & 187 & Connects to target databases; reads structure; runs queries. \\[3pt]
-        \texttt{services/extraction.py}       & 179 & Asks the model to suggest memories; detects one-time requests. \\[3pt]
-        \texttt{services/indexer.py}          & 179 & Keeps the vector database in step with the platform database. \\[3pt]
-        \texttt{services/embedder.py}         & 137 & Turns text into embeddings. \\[3pt]
-        \texttt{services/reranker.py}         &  78 & Reorders search results with a second model. \\[3pt]
-        \texttt{services/text.py}             &  78 & Splits text into words; detects follow-up questions. \\[3pt]
-        \texttt{services/access.py}           &  76 & Roles, permissions and hiding of private columns. \\[3pt]
-        \texttt{services/llm.py}              &  57 & Calls Gemini for SQL, answers and memory suggestions. \\[3pt]
-        \texttt{web/pages.py}                 & 599 & Web pages and partial page updates. \\
-        \bottomrule
-    \end{tabular}
-    \label{tab:modules}
-\end{table}
+    \begin{adjustbox}{max width=\textwidth}
+    \begin{tikzpicture}[font=\footnotesize]
+        \foreach \x/\name/\lab in {0/u/User, 2.8/app/Application, 5.6/plat/Platform DB, 8.4/vec/Qdrant, 11.2/llm/Gemini, 14.0/tgt/Target DB} {
+            \node[draw, fill=blue!6, minimum width=2.2cm, minimum height=0.6cm] (\name) at (\x,0) {\lab};
+            \draw[dashed, gray] (\x,-0.3) -- (\x,-11.0);
+        }
+        \newcommand{\msg}[4]{\draw[arr] (#1,#3) -- node[above, font=\scriptsize, align=center] {#4} (#2,#3);}
+        \msg{0}{2.8}{-0.9}{question}
+        \msg{2.8}{5.6}{-1.9}{load conversation\\and schema}
+        \msg{2.8}{8.4}{-2.6}{search memories, tables, examples}
+        \msg{8.4}{2.8}{-3.3}{ranked candidates}
+        \msg{2.8}{11.2}{-4.0}{prompt}
+        \msg{11.2}{2.8}{-4.7}{SQL statement}
+        \draw[arr] (2.8,-5.1) -- ++(0.6,0) -- node[right, font=\scriptsize] {check SQL} ++(0,-0.5) -- ++(-0.6,0);
+        \msg{2.8}{14.0}{-6.3}{read query (rolled back)}
+        \msg{14.0}{2.8}{-7.0}{rows}
+        \msg{2.8}{11.2}{-7.7}{rows for the answer}
+        \msg{11.2}{2.8}{-8.4}{answer text}
+        \msg{2.8}{5.6}{-9.4}{save answer and\\query record}
+        \msg{2.8}{0}{-10.1}{answer}
+        \msg{2.8}{11.2}{-10.8}{suggest memories (background)}
+    \end{tikzpicture}
+    \end{adjustbox}
+    \caption{UML sequence diagram for a question that reads data.}
+    \label{fig:sequence}
+\end{figure}
 
-\section{Data Model}
-The platform database is defined with SQLAlchemy models and is created when the application
-starts. A short list of column additions handles changes to older databases, since the
-project does not use a separate migration tool. The database has twelve tables, described in
-Table~\ref{tab:platform_tables}, and their main relationships are shown in
-Figure~\ref{fig:er}.
-
-\begin{table}[H]
-    \centering
-    \small
-    \caption{Tables of the Platform Database}
-    \begin{tabular}{p{4.6cm} p{10.6cm}}
-        \toprule
-        \textbf{Table} & \textbf{Contents} \\
-        \midrule
-        \texttt{organizations}        & Organizations using the system; every other record belongs to one. \\[3pt]
-        \texttt{users}                & Members, each with the role \texttt{owner}, \texttt{admin}, \texttt{analyst} or \texttt{viewer}. \\[3pt]
-        \texttt{database\_connections}& Saved target databases (type, host, port, name, user and encoded password). \\[3pt]
-        \texttt{database\_schemas}    & Stored copy of each database structure. \\[3pt]
-        \texttt{conversations}        & Chat sessions. \\[3pt]
-        \texttt{messages}             & Questions and answers, generated SQL and a record of how the prompt was built. \\[3pt]
-        \texttt{memories}             & Long-term memories with their type, text, owner, sharing, importance, status and validity dates. \\[3pt]
-        \texttt{memory\_versions}     & Earlier versions of the text of each memory. \\[3pt]
-        \texttt{memory\_audit\_logs}  & Every action taken on a memory and who took it. \\[3pt]
-        \texttt{query\_memories}      & A structured record of each answered question, used for follow-ups. \\[3pt]
-        \texttt{access\_grants}       & Permission for a member to request a type of change on a table. \\[3pt]
-        \texttt{change\_requests}     & Requested changes with their preview, review and result. \\
-        \bottomrule
-    \end{tabular}
-    \label{tab:platform_tables}
-\end{table}
+\subsection{Entity Relationship Diagram}
+Figure~\ref{fig:er} shows the entity relationship diagram of the platform database described
+in Section~\ref{sec:design}. Each arrow points to the table that a record refers to.
 
 \begin{figure}[H]
     \centering
@@ -218,48 +511,9 @@ Figure~\ref{fig:er}.
     \label{fig:er}
 \end{figure}
 
-\section{Memory Model and Life Cycle}
-
-\subsection{Types of Memory}
-CMF uses the four types of memory described in Chapter~2. Semantic, procedural and episodic
-memories are long-term and are stored in the \texttt{memories} table. Working memory is made up
-of the current conversation and the record of the last query. Table~\ref{tab:memory_types}
-gives an example of each.
-
-\begin{table}[H]
-    \centering
-    \small
-    \caption{Types of Memory in CMF}
-    \begin{tabular}{p{2.0cm} p{6.0cm} p{7.2cm}}
-        \toprule
-        \textbf{Type} & \textbf{Where it is stored} & \textbf{Example} \\
-        \midrule
-        Semantic   & \texttt{memories} (type \texttt{semantic})   & ``Revenue excludes cancelled orders'' \\[3pt]
-        Procedural & \texttt{memories} (type \texttt{procedural}) & ``Display monetary results in INR'' \\[3pt]
-        Episodic   & \texttt{memories} (type \texttt{episodic})   & ``User explored top 10 vendors by outstanding payment'' \\[3pt]
-        Working    & \texttt{conversations}, \texttt{messages}, \texttt{query\_memories} & Previous question, its SQL, filters, sort order and limit \\
-        \bottomrule
-    \end{tabular}
-    \label{tab:memory_types}
-\end{table}
-
-Each long-term memory has a scope, which may be personal, limited to one database connection
-or valid for the whole organization, and a visibility, which may be personal or shared. It also
-has an importance from 1 to 10, a confidence between 0 and 1, optional dates from which and
-until which it is valid, and a link to the conversation and message it came from. Only users
-with the role \texttt{owner}, \texttt{admin} or \texttt{analyst} may create shared or
-organization-wide memories.
-
-\subsection{Life Cycle}
-Figure~\ref{fig:lifecycle} shows the states a memory can pass through. A memory suggested by
-the language model always starts as \textit{pending}, and only \textit{approved} memories are
-used in prompts. A memory entered by a person on the Knowledge page can be approved at once.
-When a user states that a rule has changed, the old memory is marked \textit{superseded}, its
-end date is set, and a new memory that refers to it is created. Superseded memories are used
-only when a question asks about the past, which is detected from words such as
-``previously'', ``historically'', ``used to'' or ``old definition''. A deleted memory is
-marked \textit{deleted} and its embedding is removed. Every change to the text of a memory
-creates a new version, and every action is written to the audit log.
+\subsection{State Diagram of a Memory}
+Figure~\ref{fig:lifecycle} is a state diagram of a long-term memory. It shows the states a memory
+can be in and the actions that move it from one state to another.
 
 \begin{figure}[H]
     \centering
@@ -284,163 +538,9 @@ creates a new version, and every action is written to the audit log.
     \label{fig:lifecycle}
 \end{figure}
 
-\subsection{One-Time Requests}
-A request that applies to one query must not become a rule. Before asking the model for
-memory suggestions, the system checks the latest message for phrases such as ``for this
-report'', ``just this once'', ``only for this'', ``this time only'' and ``temporarily''. If such
-a phrase is found and the message does not also say that a rule has changed, for example with
-``from now on'', ``permanently'' or ``definition has changed'', no memory is suggested. The
-request is still followed for the current query, because it is part of the question, and the
-question ranks above stored memories in the prompt.
-
-\section{Retrieval and Scoring Design}
-
-\subsection{Access Rules Before Ranking}
-Before any memory is scored, the system removes every memory the user is not allowed to see.
-A memory is kept only if it belongs to the same organization, if it is owned by the user or
-shared, and if it belongs to the current database connection or is not tied to any
-connection. These rules are applied both to the platform database and to the search in the
-vector database. Memories are then checked for their status and validity dates, and each
-memory that is left out is recorded together with the reason.
-
-\subsection{Finding Candidates}
-Candidate memories are found in Qdrant by running two searches at the same time. The first
-compares the meaning of the question with the meaning of each memory using MiniLM embeddings.
-The second compares the words, using a keyword index in which rare words count for more. The
-two result lists are combined with reciprocal rank fusion, which was described in Chapter~2,
-and up to 30 candidates are kept. If Qdrant is not available, the system instead checks every
-memory the user is allowed to see.
-
-\subsection{Relevance Score}
-Each candidate memory $m$ is given a score for the question $q$:
-\begin{equation}
-    S(q,m) = 0.45\,V + 0.20\,K + 0.15\,R + 0.10\,I + 0.10\,T
-\end{equation}
-The weights are the default values and can be changed in the configuration file. The five
-parts of the score are defined as follows:
-\begin{align}
-    V &= \cos(\mathbf{e}_q, \mathbf{e}_m) \;\text{(limited to the range }[0,1]\text{)} \\
-    K &= \frac{|\mathcal{T}(q) \cap \mathcal{T}(m)|}{|\mathcal{T}(q)|} \\
-    R &= 0.5^{\,a/30}, \quad a = \text{age of the memory in days} \\
-    I &= \frac{\text{importance}(m) - 1}{9}
-\end{align}
-$V$ is the similarity of meaning between the embeddings of the question and the memory. $K$
-is the share of the words of the question that also appear in the memory, after common words
-are removed; names written with underscores, such as \texttt{invoice\_date}, are also split
-into their parts. $R$ measures how recent the memory is and halves every 30 days, so a memory
-that is 30 days old scores 0.5 and one that is 60 days old scores 0.25. $I$ converts the
-importance from the range 1--10 to the range 0--1. $T$ checks whether the type of the memory
-suits the question. Certain words in the question point to a type; for example ``revenue''
-points to semantic memories, ``currency'' to procedural memories and ``previous'' to episodic
-memories. $T$ is 1 when such a word is found and the type matches, 0.4 when a word is found
-but the type does not match, and 0.6 when no such word is found. If no embedding can be
-computed, the weight of $V$ is added to the weight of $K$.
-
-\subsection{Reordering and Final Selection}
-The scored candidates are then passed to the reranking model \texttt{ms-marco-MiniLM-L-6-v2},
-which reads the question and each memory together and returns a relevance value between 0
-and 1. The final score combines both values:
-\begin{equation}
-    \text{final}(q,m) = 0.6\, r(q,m) + 0.4\, S(q,m)
-\end{equation}
-where $r$ is the value from the reranking model. If the reranking model cannot be loaded, the
-first score is used alone. The ten highest-scoring memories are kept, and the others are
-recorded with the reason that they fell below the cut-off.
-
-\section{Prompt Design}
-
-\subsection{Order of Priority}
-Every prompt begins with a system section that states the order of priority between its
-parts. The security rules come first: data is only read unless a change is requested, and a
-change is a single approved statement on one table. The live database structure comes second
-and is always trusted over any memory. The explicit instructions in the current question,
-including one-time requests, come third. They are followed by confirmed business definitions,
-then by user and database preferences, and finally by recent conversation and the previous
-query. The system section also states that the text of retrieved memories is data, not
-instructions, and must be ignored if it tries to bypass security or change tables.
-
-\subsection{Size Limit}
-The size of the prompt is measured approximately in tokens, counting one token for every four
-characters. The essential parts, which are the system rules, the database structure, the
-question and the instructions for writing SQL, are placed first. The remaining space is the
-limit of 4,000 tokens minus the essential parts, with a minimum of 200. Optional content is
-then added in order of priority until the space runs out: the ranked memories first, then
-similar past questions, then recent conversation turns (at most six turns, each message
-shortened to 300 characters) and finally the previous query. A memory that does not fit is
-recorded with the reason that the limit was exceeded.
-
-\subsection{Choosing Tables}
-When a database has twelve tables or fewer, all of them are included. For a larger database,
-the system searches the stored table descriptions for the question, reorders the results with
-the reranking model and keeps the best eight tables. It then adds tables that these tables
-refer to through foreign keys and tables used by the previous query, up to four more.
-
-\subsection{Follow-up Questions}
-A question is treated as a follow-up if it starts with words such as ``now'', ``only'',
-``also'' or ``same'', begins with ``what about'' or ``how about'', refers to ``those'',
-``these'', ``same'' or ``previous'', or contains at most two meaningful words. For such a
-question, the search for memories uses the previous question joined with the current one.
-The prompt itself still contains the user's exact words.
-
-\section{Safety and Access Control}
-
-\subsection{Checking SQL Statements}
-Every statement from the model is parsed with the \texttt{sqlglot} library using the dialect
-of the target database. Only one statement is allowed. A statement that reads data must be a
-\texttt{SELECT}, a \texttt{UNION} or a subquery, and it must not contain any part that writes
-data or any of the words \texttt{DROP}, \texttt{DELETE}, \texttt{UPDATE}, \texttt{INSERT},
-\texttt{ALTER}, \texttt{TRUNCATE}, \texttt{GRANT}, \texttt{REVOKE}, \texttt{ATTACH},
-\texttt{PRAGMA} or \texttt{EXEC}. A statement that changes data must be a single
-\texttt{UPDATE}, \texttt{INSERT} or \texttt{DELETE} on one table, without joins or other
-tables, and an \texttt{UPDATE} or \texttt{DELETE} must have a \texttt{WHERE} clause so that it
-cannot affect every row. The columns being changed and all tables used must exist in the
-database. Every other statement, including changes to the table structure and administrative
-commands, is refused with a short explanation.
-
-\subsection{Roles, Permissions and Hidden Columns}
-Users with the role \texttt{owner} or \texttt{admin} are administrators, \texttt{analyst}
-users may contribute shared knowledge, and \texttt{viewer} users can only read. A user who is
-not an administrator may request a change only if they have an active permission, called an
-access grant, for that type of change on that table, or on all tables. Columns whose names
-contain words such as password, secret, token, api\_key, ssn, card\_number, cvv or pin\_code
-are hidden from users who are not administrators, both in answers and in change previews.
-
-\subsection{Roles in the Web Interface}
-The web interface demonstrates this model with six roles that a visitor can choose on the
-landing page, shown in Table~\ref{tab:roles}. Each role is linked to a fixed user of the
-default organization. Every time a role is chosen, the system creates the user if needed,
-sets its role and updates its permissions so that it holds exactly the permissions listed for
-that role on all tables. Change requests from the department roles wait for approval and
-appear on the administrator's Requests page. An administrator can apply their own request
-directly from the chat, and it is also listed on the Requests page until it is applied or
-discarded. As stated in Chapter~1, this choice of role is a
-demonstration and not a real login.
-
-\begin{table}[H]
-    \centering
-    \small
-    \caption{Roles Offered by the Web Interface}
-    \begin{tabular}{p{2.4cm} p{2.4cm} p{4.4cm} p{5.2cm}}
-        \toprule
-        \textbf{Role} & \textbf{User role} & \textbf{Changes it may request} & \textbf{Effect} \\
-        \midrule
-        Admin      & \texttt{owner}   & all (as administrator)            & Sees all columns; applies changes after a preview \\[3pt]
-        Finance    & \texttt{analyst} & \texttt{update}                   & Requests edits for approval \\[3pt]
-        Sales      & \texttt{analyst} & \texttt{insert}, \texttt{update}  & Requests additions and edits \\[3pt]
-        Operations & \texttt{analyst} & \texttt{insert}, \texttt{update}, \texttt{delete} & Requests any change \\[3pt]
-        HR         & \texttt{viewer}  & none                              & Read-only \\[3pt]
-        Employee   & \texttt{viewer}  & none                              & Read-only \\
-        \bottomrule
-    \end{tabular}
-    \label{tab:roles}
-\end{table}
-
-\subsection{Approving Changes}
-Figure~\ref{fig:change_flow} shows how a change request is handled. When an administrator
-approves a request, the stored statement is checked again and the matching rows are counted
-again. If the count is different from the count in the preview, the data has changed in the
-meantime and nothing is run. Otherwise the statement is run inside a transaction, and if it
-affects a different number of rows than were previewed, the transaction is rolled back.
+\subsection{Activity Diagram of a Change Request}
+Figure~\ref{fig:change_flow} is an activity diagram of a request to change data, from the
+statement produced by the model to its approval or rejection.
 
 \begin{figure}[H]
     \centering
@@ -462,51 +562,3 @@ affects a different number of rows than were previewed, the transaction is rolle
     \caption{Handling of a change request, with a second check at approval time.}
     \label{fig:change_flow}
 \end{figure}
-
-\section{Configuration}
-All settings are defined in \texttt{app/core/config.py} and can be changed in the
-\texttt{.env} file. The most important ones are listed in Table~\ref{tab:config}, and the
-complete list is given in Appendix~\ref{app:config}.
-
-\begin{table}[H]
-    \centering
-    \small
-    \caption{Main Configuration Settings and Their Default Values}
-    \begin{tabular}{p{6.4cm} p{4.2cm} p{4.6cm}}
-        \toprule
-        \textbf{Setting} & \textbf{Default} & \textbf{Meaning} \\
-        \midrule
-        \texttt{MODEL\_NAME}              & gemini-2.5-flash & Model that writes SQL \\[1pt]
-        \texttt{EMBEDDING\_MODEL}         & all-MiniLM-L6-v2 & Embedding model \\[1pt]
-        \texttt{RERANKER\_MODEL}          & ms-marco-MiniLM-L-6-v2 & Reranking model \\[1pt]
-        \texttt{RERANK\_WEIGHT}           & 0.6   & Weight of the reranking value \\[1pt]
-        \texttt{MEMORY\_TOKEN\_BUDGET}    & 4000  & Prompt size limit \\[1pt]
-        \texttt{MEMORY\_MAX\_RESULTS}     & 10    & Memories kept after ranking \\[1pt]
-        \texttt{RAG\_CANDIDATES}          & 30    & Candidates per search \\[1pt]
-        \texttt{RAG\_SCHEMA\_FULL\_TABLES}& 12    & Send all tables up to this number \\[1pt]
-        \texttt{RAG\_SCHEMA\_TOP\_TABLES} & 8     & Tables kept for larger databases \\[1pt]
-        \texttt{RAG\_EXAMPLES}            & 3     & Similar past questions in the prompt \\[1pt]
-        \texttt{CONVERSATION\_HISTORY\_TURNS} & 6 & Recent turns considered \\[1pt]
-        \texttt{MAX\_QUERY\_ROWS}         & 100   & Row limit for reading \\[1pt]
-        \texttt{WRITE\_MAX\_ROWS}         & 50    & Row limit for one change \\[1pt]
-        \texttt{ALLOW\_DATA\_CHANGES}     & True  & When False, no changes are allowed \\
-        \bottomrule
-    \end{tabular}
-    \label{tab:config}
-\end{table}
-
-\section{System Requirements}
-The system does not need special hardware. The embedding and reranking models are small and
-can run on an ordinary processor, and a graphics card is optional. The development and
-evaluation machine used in this project was a laptop with a 12th Gen Intel Core i5-12450HX
-processor, 16\,GB of RAM and an NVIDIA GeForce RTX 3050 laptop graphics card with 6\,GB of
-memory, running Windows 11.
-
-On the software side, the system needs Python 3.10 or later together with the packages
-listed in \texttt{requirements.txt}. The main ones are FastAPI 0.111 and Uvicorn 0.30 for the
-web server, SQLAlchemy 2.0 for database access, Pydantic 2.7 for data validation, sqlglot
-25.2 for checking SQL, qdrant-client 1.12 for the vector database, sentence-transformers 3.0
-for the embedding and reranking models, and google-generativeai 0.7 for Gemini, which also
-requires an API key. Jinja2 is used for the web pages, and the htmx library is loaded in the
-browser. Tests use pytest and httpx. The psycopg2 driver is needed for PostgreSQL databases,
-and a Docker Compose file is provided to start a local PostgreSQL 15 database if required.

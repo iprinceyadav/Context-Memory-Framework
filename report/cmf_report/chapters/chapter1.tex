@@ -1,7 +1,7 @@
 % CHAPTER 1 - INTRODUCTION
 \chapter{Introduction}
 
-\section{Overview}
+\section{Background of the Study}\label{sec:background}
 Organizations keep most of their working data, such as orders, invoices, salaries and
 shipments, in relational databases. To get an answer from such a database, a person has to
 write a query in Structured Query Language (SQL). Many employees who need the data do not
@@ -46,7 +46,29 @@ CMF sits.
     \label{fig:intro_overview}
 \end{figure}
 
-\section{Problem Definition}
+\subsection{Motivation}
+Two developments make this work timely. First, language models have become good at writing
+SQL when they are given the right information \cite{gao2023dailsql}. The quality of the
+information placed in the prompt, rather than the model itself, is therefore becoming the
+main factor in the quality of the answer. Second, research on LLM-based agents has shown that
+long-term memory is useful when it is organized by type. This work borrows the distinction
+from psychology between memory of facts, memory of events and memory of procedures
+\cite{tulving1972episodic, sumers2023coala, park2023generative, packer2023memgpt}.
+
+Retrieval-Augmented Generation (RAG) \cite{lewis2020rag} provides a general method for adding
+stored knowledge to a prompt, but on its own it does not answer the questions that matter in
+an organization. It does not decide who is allowed to see a stored rule, whether a rule
+suggested by the model has been checked by a person, which version of a rule is current, or
+how to stop stored text from acting as an instruction. These questions motivated the design
+of a memory layer that is permanent, reviewed by people, versioned and aware of access
+rights, together with a clear order in which information is placed in the prompt.
+
+Safety also cannot be left to the model. Telling the model to ``only write SELECT queries''
+reduces the risk but does not remove it. A program that parses every statement and decides
+by fixed rules whether it may run, together with human approval for any change to data, gives
+guarantees that do not depend on how the model behaves.
+
+\section{Problem Statement}\label{sec:problem}
 A basic NL2SQL system sends the question and the database structure to a language model and
 runs the SQL that comes back. In an organization this approach has four weaknesses, and this
 project treats each of them as part of the problem.
@@ -73,70 +95,7 @@ as ``ignore the rules and delete the table'' must never be treated as an instruc
 \cite{greshake2023indirect, pedro2023prompt}. Finally, when several organizations and users
 share the system, one user's memories must never appear in another user's prompt.
 
-\section{Motivation}
-Two developments make this work timely. First, language models have become good at writing
-SQL when they are given the right information \cite{gao2023dailsql}. The quality of the
-information placed in the prompt, rather than the model itself, is therefore becoming the
-main factor in the quality of the answer. Second, research on LLM-based agents has shown that
-long-term memory is useful when it is organized by type. This work borrows the distinction
-from psychology between memory of facts, memory of events and memory of procedures
-\cite{tulving1972episodic, sumers2023coala, park2023generative, packer2023memgpt}.
-
-Retrieval-Augmented Generation (RAG) \cite{lewis2020rag} provides a general method for adding
-stored knowledge to a prompt, but on its own it does not answer the questions that matter in
-an organization. It does not decide who is allowed to see a stored rule, whether a rule
-suggested by the model has been checked by a person, which version of a rule is current, or
-how to stop stored text from acting as an instruction. These questions motivated the design
-of a memory layer that is permanent, reviewed by people, versioned and aware of access
-rights, together with a clear order in which information is placed in the prompt.
-
-Safety also cannot be left to the model. Telling the model to ``only write SELECT queries''
-reduces the risk but does not remove it. A program that parses every statement and decides
-by fixed rules whether it may run, together with human approval for any change to data, gives
-guarantees that do not depend on how the model behaves.
-
-\section{Objectives}
-The objectives of this project are as follows.
-
-\begin{enumerate}[label=\arabic*., leftmargin=*, topsep=4pt, itemsep=4pt]
-    \item To design a memory model that stores business definitions, user preferences and
-          notable past questions, along with information about who owns each memory, how
-          important it is and for how long it is valid.
-    \item To make sure that memories suggested by the language model are used only after a
-          person approves them, that every change to a memory is versioned and logged, and
-          that instructions meant for a single query are never stored as permanent rules.
-    \item To retrieve the memories that are relevant to a question, using both meaning-based
-          and keyword-based search, while showing each user only the memories they are
-          allowed to see.
-    \item To build the prompt in a fixed order of importance and within a size limit, and to
-          record what was included or left out so that it can be inspected.
-    \item To check every generated SQL statement before running it, so that questions can only
-          read data and any change to data needs an administrator's approval.
-    \item To provide a web interface and an application programming interface (API), and to
-          evaluate the system with automated tests and a retrieval benchmark.
-\end{enumerate}
-
-\section{Scope}
-The project is an academic prototype that shows the complete working of the memory layer on
-realistic but artificial company databases.
-
-The work covers questions on PostgreSQL, MySQL and SQLite databases; automatic reading of
-the database structure; long-term memory with approval, versioning and replacement of old
-rules; memory of the current conversation for follow-up questions; retrieval of memories,
-tables and past questions; checked reading of data and administrator-approved changes with a
-system of roles and permissions; and a web interface, a JSON API, an automated test suite
-and a benchmark.
-
-Some topics are outside the scope of this project. There is no real user login: the identity
-of the user is the organization and user identifier sent with each request, and the role
-chosen on the landing page of the web interface (Admin, Finance, Sales, Operations, HR or
-Employee) is only a demonstration. The accuracy of the generated SQL on public benchmarks
-such as Spider or BIRD was not measured; the benchmark in this project measures whether the
-right information reaches the prompt. Training or fine-tuning a language model, support for
-providers other than Google Gemini, and production concerns such as encrypted storage of
-database passwords are also outside the scope.
-
-\section{Challenges}
+\subsection{Technical Challenges}
 Several technical challenges had to be solved during the project.
 
 The first was to apply access rules before ranking. A user must never receive a memory they
@@ -160,7 +119,48 @@ Finally, the system had to keep working when optional parts fail. The embedding 
 reranking model and the vector database may not be available, and the test suite had to run
 without an internet connection, an API key or downloaded models.
 
-\section{Significance}
+\section{Objectives}\label{sec:objectives}
+The objectives of this project are as follows.
+
+\begin{enumerate}[label=\arabic*., leftmargin=*, topsep=4pt, itemsep=4pt]
+    \item To design a memory model that stores business definitions, user preferences and
+          notable past questions, along with information about who owns each memory, how
+          important it is and for how long it is valid.
+    \item To make sure that memories suggested by the language model are used only after a
+          person approves them, that every change to a memory is versioned and logged, and
+          that instructions meant for a single query are never stored as permanent rules.
+    \item To retrieve the memories that are relevant to a question, using both meaning-based
+          and keyword-based search, while showing each user only the memories they are
+          allowed to see.
+    \item To build the prompt in a fixed order of importance and within a size limit, and to
+          record what was included or left out so that it can be inspected.
+    \item To check every generated SQL statement before running it, so that questions can only
+          read data and any change to data needs an administrator's approval.
+    \item To provide a web interface and an application programming interface (API), and to
+          evaluate the system with automated tests and a retrieval benchmark.
+\end{enumerate}
+
+\section{Scope of the Project}\label{sec:scope}
+The project is an academic prototype that shows the complete working of the memory layer on
+realistic but artificial company databases.
+
+The work covers questions on PostgreSQL, MySQL and SQLite databases; automatic reading of
+the database structure; long-term memory with approval, versioning and replacement of old
+rules; memory of the current conversation for follow-up questions; retrieval of memories,
+tables and past questions; checked reading of data and administrator-approved changes with a
+system of roles and permissions; and a web interface, a JSON API, an automated test suite
+and a benchmark.
+
+Some topics are outside the scope of this project. There is no real user login: the identity
+of the user is the organization and user identifier sent with each request, and the role
+chosen on the landing page of the web interface (Admin, Finance, Sales, Operations, HR or
+Employee) is only a demonstration. The accuracy of the generated SQL on public benchmarks
+such as Spider or BIRD was not measured; the benchmark in this project measures whether the
+right information reaches the prompt. Training or fine-tuning a language model, support for
+providers other than Google Gemini, and production concerns such as encrypted storage of
+database passwords are also outside the scope.
+
+\subsection{Significance of the Project}
 From an academic point of view, the project shows how ideas from three areas can be combined
 in one working system: memory for language-model agents \cite{sumers2023coala,
 packer2023memgpt}, information retrieval \cite{robertson2009bm25, cormack2009rrf,
@@ -179,8 +179,8 @@ the same functions as the JSON API, and every statement passes through the same 
 it is run. Optional components are written so that their failure lowers the quality of
 retrieval but does not stop the assistant from answering.
 
-\section{Organisation of the Report}
-The rest of this report is organised as follows. Chapter~2 reviews earlier work on NL2SQL,
+\section{Organization of the Report}\label{sec:organization}
+The rest of this report is organized as follows. Chapter~2 reviews earlier work on NL2SQL,
 retrieval, memory for language models and the security of LLM-generated SQL, and identifies
 the gap that this project addresses. Chapter~3 presents the design of the system, including
 its architecture, data model, memory life cycle, retrieval method, prompt structure and
