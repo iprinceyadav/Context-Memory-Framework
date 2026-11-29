@@ -1,41 +1,34 @@
-% ABSTRACT — exactly one page
+% ABSTRACT — not more than one page, 14pt, 1.5 spacing, justified
 \newpage
 \thispagestyle{plain}
 \begingroup
 \setlength{\parskip}{6pt}
 \setstretch{1.5}
-\fontsize{12}{18}\selectfont
+\fontsize{14}{21}\selectfont
 
 \begin{center}
     {\fontsize{16}{24}\selectfont\bfseries ABSTRACT\\[12pt]}
 \end{center}
 
-Most of the data of an organization is kept in relational databases, but only people who
-know SQL can query it directly. Large Language Models (LLMs) can now convert a question
-written in plain English into an SQL query. However, such a system does not know the rules
-of the business, such as how revenue is calculated, it forgets earlier questions, it cannot
-send a very large database structure to the model, and the SQL it writes may change or
-expose data if it is run without checks.
+Large Language Models can turn a question written in plain English into an SQL query, but
+inside an organization such a system does not know business rules, forgets earlier
+questions, cannot fit a large database into its prompt, and may run unsafe SQL.
 
-This project, the \textbf{Context Memory Framework (CMF)}, addresses these problems. It is a
-question-answering system for relational databases that stores business knowledge as
-memories. A memory that the system learns from a conversation is kept only after a person
-approves it, and every change to a memory is recorded. For each question, the system selects
-the memories and database tables that are relevant and that the user is allowed to see,
-places them in the prompt in a fixed order of importance within a size limit, and asks the
-model for one SQL statement. Before anything runs, the statement is parsed and checked: a
-question may only read data, and a change to data must be approved by an administrator.
+The Context Memory Framework (CMF) addresses these problems. It stores business knowledge
+as memories that are used only after a person approves them, and every change to a memory
+is recorded. For each question, it selects the memories and tables that are relevant and
+that the user may see, places them in the prompt in a fixed order within a size limit, and
+checks the SQL from the model before it runs: questions may only read data, and changes
+need an administrator's approval.
 
-The system was built with FastAPI, SQLAlchemy, the Qdrant vector database, sentence
-embedding models and Google Gemini, with a web interface for users. All 65 automated tests
-pass. On a benchmark of 120 test cases, the correct memory was among the top three results in
-79\% of the retrieval cases, the required information reached the prompt in 105 of the 108
-cases where this was checked, and no memory was shown to a user or organization that was
-not allowed to see it.
+The system was built with FastAPI, SQLAlchemy, Qdrant and Google Gemini, with a web
+interface. All 65 automated tests pass. On a 120-case benchmark, the correct memory was in
+the top three results in 79\% of retrieval cases, the required information reached the
+prompt in 105 of 108 checked cases, and no memory leaked between users.
 
-\vspace{0.6cm}
+\vspace{0.3cm}
 \noindent\textbf{Keywords:}\enspace Natural Language to SQL, Large Language Models,
-Memory, Information Retrieval, Prompt Design, Database Security, FastAPI.
+Memory, Information Retrieval, Database Security.
 
 \endgroup
 \clearpage

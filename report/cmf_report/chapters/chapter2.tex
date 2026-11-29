@@ -1,7 +1,6 @@
 % CHAPTER 2 - LITERATURE REVIEW
 \chapter{Literature Review}
 
-\section{Introduction}
 This chapter reviews the earlier work on which the Context Memory Framework is built. The
 project draws on four areas of research. The first is Natural Language to SQL, which has
 moved from specially trained models to the use of general Large Language Models. The second is
@@ -15,12 +14,13 @@ Each area solves a part of the problem described in Chapter~1. NL2SQL research s
 produce SQL from a question and a database structure. Retrieval research shows how to find
 relevant items in a large collection. Memory research shows how to store and organise
 knowledge over time. Security research shows what can go wrong when the output of a model is
-executed. The last section of this chapter explains what is still missing when these areas
-are used separately.
+executed. Section~\ref{sec:limitations} explains what is still missing when these areas are used
+separately, and Section~\ref{sec:needs} describes what the proposed system therefore needs
+to provide.
 
-\section{Evolution of Natural Language to SQL}
+\section{Existing Systems and Work}\label{sec:existing}
 
-\subsection{Early Neural Approaches and Benchmarks}
+\subsection{Natural Language to SQL}
 Translating questions into database queries is an old problem in the study of natural
 language interfaces to databases. Neural sequence-to-sequence models made the task
 data-driven. Seq2SQL \cite{zhong2017seq2sql} introduced the WikiSQL dataset and generated
@@ -44,7 +44,7 @@ generation of the query and keeps only the most relevant tables and columns in t
 the model. The same idea, choosing a small relevant part of the database structure before
 generating SQL, is used in this project for large databases.
 
-\section{Large Language Models for Text-to-SQL}
+\subsection{Large Language Models for Text-to-SQL}
 With the arrival of large language models trained on code, NL2SQL moved from training
 special models to writing good prompts. Rajkumar et al.\ \cite{rajkumar2022evaluating} tested
 the Codex model on Spider and found that a prompt containing the table definitions and a few
@@ -66,7 +66,7 @@ found again when needed. Table~\ref{tab:nl2sql_survey} summarises these works.
     \centering
     \small
     \caption{Representative NL2SQL Work and the Information Each Approach Uses}
-    \begin{tabular}{p{3.2cm} p{4.6cm} p{5.6cm}}
+    \begin{tabular}{L{3.2cm} L{4.6cm} L{5.6cm}}
         \toprule
         \textbf{Work} & \textbf{Main idea} & \textbf{Information used to generate SQL} \\
         \midrule
@@ -81,8 +81,6 @@ found again when needed. Table~\ref{tab:nl2sql_survey} summarises these works.
     \end{tabular}
     \label{tab:nl2sql_survey}
 \end{table}
-
-\section{Retrieval-Augmented Generation and Search Methods}
 
 \subsection{Retrieval-Augmented Generation}
 Lewis et al.\ \cite{lewis2020rag} introduced Retrieval-Augmented Generation (RAG). In RAG, a
@@ -126,9 +124,7 @@ query and the passage together, called a cross-encoder, ranks passages much bett
 MARCO dataset \cite{bajaj2016msmarco}. The reranking model used in this project,
 \texttt{ms-marco-MiniLM-L-6-v2}, follows this design.
 
-\section{Memory for Language Model Systems}
-
-\subsection{Types of Memory}
+\subsection{Memory for Language Model Systems}
 Psychology distinguishes semantic memory, which holds general facts and meanings, from
 episodic memory, which holds specific past events \cite{tulving1972episodic}, and both from
 procedural memory, which holds knowledge of how to do things. The CoALA framework
@@ -139,7 +135,6 @@ formatting and column use are procedural memories, notable past questions are ep
 memories, and the current conversation together with the last query forms the working
 memory.
 
-\subsection{Retrieving from Long-Term Memory}
 In the Generative Agents work \cite{park2023generative}, each agent stores its experiences in
 a memory stream and recalls them using three factors: how recent the memory is, how
 important it was judged to be when it was stored, and how similar it is to the current
@@ -153,7 +148,7 @@ overlap and memory type, followed by a reranking step. Unlike these agent system
 in an organization with many users. Retrieval must therefore also respect ownership, sharing
 and database scope, and memories proposed by the model must be checked by people.
 
-\section{Prompt Design and Long Inputs}
+\subsection{Prompt Design and Long Inputs}
 A larger input size does not mean that the model uses all of its input equally well. Liu et
 al.\ \cite{liu2023lost} found that models use information at the beginning and at the end of
 a long input more reliably than information in the middle. This supports the practice of
@@ -166,7 +161,7 @@ with instructions, the model cannot always tell them apart. Stating the order of
 clearly and marking retrieved memories as data rather than instructions is a simple form of
 the separation that security researchers recommend.
 
-\section{Security of LLM-Generated SQL}
+\subsection{Security of LLM-Generated SQL}
 Greshake et al.\ \cite{greshake2023indirect} showed that instructions hidden in data which an
 application later retrieves can take control of the behaviour of the model. This is known as
 indirect prompt injection. Pedro et al.\ \cite{pedro2023prompt} studied web applications built
@@ -183,7 +178,7 @@ does \cite{sqlglotdocs}, allows each statement to be classified by fixed rules b
 and requiring a person to approve every change to data means that the model can only propose
 changes, never make them.
 
-\section{Literature Gap}
+\section{Limitations of Existing Work}\label{sec:limitations}
 The work reviewed above provides strong individual methods, but some needs of NL2SQL inside an
 organization are not covered. NL2SQL research assumes that external knowledge is supplied with
 each question \cite{li2023bird} and does not address how such knowledge can be captured from
@@ -197,6 +192,16 @@ the user. Finally, security research describes the risks of prompt injection and
 injection \cite{greshake2023indirect, pedro2023prompt}, but few NL2SQL prototypes include a
 rule-based statement checker, read-only execution, masking of private columns and approved,
 rechecked changes to data.
+
+\section{Needs for the Proposed System}\label{sec:needs}
+From these limitations, the proposed system needs to meet five requirements. It must store
+business knowledge as long-term memory that people can review, correct and replace, so that
+rules do not have to be repeated in every session. It must remember the current conversation,
+so that follow-up questions can be understood. It must find only the memories and tables that
+are relevant to a question and that the user is allowed to see, and fit them into a prompt of
+limited size. It must treat stored memories as data rather than instructions. Finally, it must
+check every generated SQL statement by fixed rules before running it, allow questions only to
+read data, and require a person to approve any change.
 
 The Context Memory Framework addresses this gap with a single process that can be inspected
 step by step and that combines reviewed long-term memory, retrieval limited by access rights,

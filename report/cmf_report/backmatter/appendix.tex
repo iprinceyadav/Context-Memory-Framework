@@ -1,17 +1,16 @@
 % APPENDIX
 \appendix
 
-\chapter{Configuration and API Reference}
+\chapter{Configuration Settings}
 \label{app:config}
-
-\section{Configuration Settings}
 Table~\ref{tab:full_config} lists every setting defined in \texttt{app/core/config.py}
 with its default value. Settings marked $^\dagger$ are defined but not read by the current
 code.
 
 \begingroup
-\small
-\begin{longtable}{p{7.2cm} p{7.6cm}}
+\footnotesize
+\renewcommand{\arraystretch}{0.9}
+\begin{longtable}{L{7.2cm} L{7.6cm}}
     \caption{Complete Configuration Settings and Defaults}
     \label{tab:full_config} \\
     \toprule
@@ -52,7 +51,7 @@ code.
     \texttt{VECTOR\_STORE\_PATH}            & \texttt{./vector\_store} \\
     \texttt{UPLOAD\_DIR}                    & \texttt{./uploads} \\
     \texttt{RERANK\_ENABLED}                & True \\
-    \texttt{RERANKER\_MODEL}                & \texttt{cross-encoder/ms-marco-MiniLM-L-6-v2} \\
+    \texttt{RERANKER\_MODEL}                & \texttt{cross-encoder/\allowbreak ms-marco-MiniLM-L-6-v2} \\
     \texttt{RERANK\_WEIGHT}                 & 0.6 \\
     \texttt{RERANK\_MIN\_SCORE}             & 0.0 (threshold disabled) \\
     \texttt{RAG\_CANDIDATES}                & 30 \\
@@ -64,7 +63,7 @@ code.
 \end{longtable}
 \endgroup
 
-\section{API Endpoints}
+\chapter{API Endpoints}
 \label{app:api}
 All JSON endpoints are served under \texttt{/api}. Most take \texttt{organization\_id} and
 \texttt{user\_id} query parameters (defaults \texttt{default-org} and \texttt{default-user});
@@ -73,7 +72,7 @@ All JSON endpoints are served under \texttt{/api}. Most take \texttt{organizatio
 \begingroup
 \footnotesize
 \renewcommand{\arraystretch}{0.9}
-\begin{longtable}{p{1.2cm} p{7.4cm} p{6.4cm}}
+\begin{longtable}{L{1.6cm} L{6.8cm} L{6.1cm}}
     \caption{JSON API Endpoints}
     \label{tab:api} \\
     \toprule
@@ -87,7 +86,7 @@ All JSON endpoints are served under \texttt{/api}. Most take \texttt{organizatio
     POST   & \texttt{/chat/ask} & Answer a question or prepare a change request \\
     GET    & \texttt{/chat/conversations} & List conversations \\
     POST   & \texttt{/chat/conversations} & Create a conversation \\
-    GET    & \texttt{/chat/conversations/\{id\}/messages} & Message history \\
+    GET    & \texttt{/chat/conversations/\{id\}/\allowbreak messages} & Message history \\
     GET    & \texttt{/memories} & List memories (type, status, connection filters) \\
     POST   & \texttt{/memories} & Create a memory (optional auto-approve) \\
     GET    & \texttt{/memories/\{id\}} & Memory details \\
@@ -135,7 +134,7 @@ contents as counted from the files.
     \centering
     \small
     \caption{Sample Databases (Counted from the Files)}
-    \begin{tabular}{p{4.3cm} p{1.1cm} p{1.4cm} p{0.8cm} p{6.6cm}}
+    \begin{tabular}{L{4.3cm} L{1.1cm} L{1.4cm} L{0.8cm} L{6.0cm}}
         \toprule
         \textbf{File} & \textbf{Tables} & \textbf{Rows} & \textbf{FKs} & \textbf{Largest tables} \\
         \midrule

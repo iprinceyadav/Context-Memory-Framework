@@ -1,9 +1,11 @@
 % CHAPTER 5 - RESULTS AND DISCUSSION
-\chapter{Results and Discussion}
+\chapter{Results and Discussion}\label{ch:results}
 
-\section{Experimental Setup}
+\section{Results Analysis}\label{sec:results-analysis}
+
+\subsection{Experimental Setup}
 All measurements in this chapter were taken on the development laptop described in
-Section~3.9, which has an Intel Core i5-12450HX processor, 16\,GB of RAM and an NVIDIA
+Section~\ref{sec:requirements}, which has an Intel Core i5-12450HX processor, 16\,GB of RAM and an NVIDIA
 GeForce RTX 3050 laptop graphics card, and runs Windows 11. The Python environment used
 Python 3.11.15, PyTorch 2.12 with CUDA support, sentence-transformers 5.5.1, qdrant-client
 1.12.1, sqlglot 25.2.0 and FastAPI 0.137.2. Some of these versions are newer than the versions
@@ -12,7 +14,7 @@ listed in \texttt{requirements.txt}, for example sentence-transformers 3.0.1 and
 available, the embedding and reranking models could run on the graphics card.
 
 The system was evaluated in two ways. The first was the automated test suite described in
-Section~4.8, which checks that the features, security rules and error handling work, using
+Section~\ref{sec:testing-methods}, whose results are given in Section~\ref{sec:test-results}, which checks that the features, security rules and error handling work, using
 simple stand-ins for the models. The second was a retrieval benchmark, run with the script
 \texttt{tests/run\_evaluation.py}, which uses the real \texttt{all-MiniLM-L6-v2} embedding
 model and measures how well memories are found and placed in the prompt.
@@ -23,9 +25,8 @@ system. For this report, the same benchmark was therefore run again, without any
 separate copy of the current code, where it used Qdrant and the reranking model. Both sets of
 results are reported so that the effect of these additions can be seen.
 
-\section{Benchmark Design}
-
-\subsection{Test Cases}
+\subsection{Benchmark Design}
+\subsubsection*{Test Cases}
 The benchmark creates 120 artificial test cases in nine groups, listed in
 Table~\ref{tab:dataset}. All memories are stored for one user of one organization on one
 database connection. A second user in the same organization and a user in a second
@@ -37,7 +38,7 @@ growing number of unrelated memories.
     \centering
     \small
     \caption{Groups of Test Cases in the Benchmark}
-    \begin{tabular}{p{4.6cm} p{0.9cm} p{7.9cm}}
+    \begin{tabular}{L{4.6cm} L{1.2cm} L{7.6cm}}
         \toprule
         \textbf{Group} & \textbf{Cases} & \textbf{What is checked} \\
         \midrule
@@ -55,7 +56,7 @@ growing number of unrelated memories.
     \label{tab:dataset}
 \end{table}
 
-\subsection{Measures}
+\subsubsection*{Measures}
 The measures are calculated exactly as written in the script. For the 57 retrieval cases in
 the first four groups, the system searches for the three best memories for the question and
 notes the position of the expected memory. Recall@3 is the share of cases in which the
@@ -82,7 +83,7 @@ baseline in the script is not a language model either: it is a simple text check
 case as correct only if the question itself already contains the words ``excluding
 cancelled''. It represents a prompt that has no memory.
 
-\section{Retrieval Results}
+\subsection{Retrieval Results}
 Table~\ref{tab:retrieval} and Figure~\ref{fig:chart_retrieval} compare the stored results
 with the results of the new run.
 
@@ -90,7 +91,7 @@ with the results of the new run.
     \centering
     \small
     \caption{Retrieval Results on the 57 Retrieval Cases}
-    \begin{tabular}{p{5.2cm} p{3.6cm} p{3.6cm}}
+    \begin{tabular}{L{5.2cm} L{3.6cm} L{3.6cm}}
         \toprule
         \textbf{Measure} & \textbf{Stored run} & \textbf{New run} \\
         \midrule
@@ -116,7 +117,7 @@ including the embedding and reranking steps. The difference in time from the sto
 not be given much weight, because the two runs were made at different times and the
 conditions of the stored run were not recorded.
 
-\section{Prompt Building and Memory Rules}
+\subsection{Prompt Building and Memory Rules}
 Table~\ref{tab:context_results} reports the results for prompt building, replacement of rules
 and isolation between users.
 
@@ -124,7 +125,7 @@ and isolation between users.
     \centering
     \small
     \caption{Context Inclusion, Rule Replacement and Isolation Results}
-    \begin{tabular}{p{6.4cm} p{3.8cm} p{3.8cm}}
+    \begin{tabular}{L{6.4cm} L{3.8cm} L{3.8cm}}
         \toprule
         \textbf{Measure} & \textbf{Stored run} & \textbf{New run} \\
         \midrule
@@ -151,19 +152,8 @@ rules and not from the ranking. The cost of the extra information is a larger pr
 tokens on average compared with 74 for the baseline, which is still well below the limit of
 4,000 tokens.
 
-\section{Automated Test Results}
-The complete test suite was run with the command \texttt{pytest tests/}. All 65 tests passed
-in 9.62 seconds. The eight warnings that were reported include a notice that the Gemini Python
-package used by the project is no longer maintained. The tests cover the safety behaviour that
-the benchmark does not measure, including the refusal of multiple statements, changes to the
-table structure, changes that join tables and changes without a \texttt{WHERE} clause; the use
-of permissions; the second check at approval time; the hiding of private columns for users
-who are not administrators; the read-only behaviour of the Employee and HR roles; and the need
-for administrator approval for changes requested by department roles.
-
-\section{Example of the System in Use}
-
-\subsection{Reviewed Memories}
+\subsection{Example of the System in Use}
+\subsubsection*{Reviewed Memories}
 To show the memory layer in use, three rules were entered on a copy of the application
 connected to the retail sample database. Two of them, a definition of revenue and a currency
 preference, were approved at once, and one, a definition of Gold-tier customers, was left
@@ -188,7 +178,7 @@ it is confident, and the other measures still guide the result when it is not.
     \centering
     \small
     \caption{Scores Returned for the Query ``monthly revenue by region''}
-    \begin{tabular}{p{4.8cm} p{0.9cm} p{0.9cm} p{0.9cm} p{0.9cm} p{0.9cm} p{1.4cm}}
+    \begin{tabular}{L{4.8cm} L{0.9cm} L{0.9cm} L{0.9cm} L{0.9cm} L{0.9cm} L{1.4cm}}
         \toprule
         \textbf{Memory} & $V$ & $K$ & $R$ & $I$ & $T$ & \textbf{Final} \\
         \midrule
@@ -199,7 +189,7 @@ it is confident, and the other measures still guide the result when it is not.
     \label{tab:search_example}
 \end{table}
 
-\subsection{An Answer and Its Prompt}
+\subsubsection*{An Answer and Its Prompt}
 Figure~\ref{fig:ui_chat_answer} shows a real answer produced earlier with Gemini for the
 question ``what is this data all about?'' on the SaaS sample database. The generated SQL
 selects six descriptive columns from the \texttt{accounts} table with a limit of five rows.
@@ -224,7 +214,40 @@ sample values.
     \figimg{0.72\textwidth}{ui_inspector.png}{Inspector page showing the size of the prompt, the memories used and left out, and the prompt itself.}{fig:ui_inspector}
 \end{figure}
 
-\section{Discussion and Limits of the Evaluation}
+\section{Performance Evaluation}\label{sec:performance}
+This section brings together the measurements that describe how fast and how efficiently the
+system works. One memory search, including the embedding of the question and the reranking
+step, took 66.9 milliseconds on average in the new run, compared with 89.8 milliseconds in the
+stored run. The prompt built by CMF used about 748 tokens on average, compared with 74 tokens
+for a prompt that contains only the database structure and the question, and it stayed well
+below the limit of 4,000 tokens. The prompt for the real question shown in
+Figure~\ref{fig:ui_inspector} used 1,170 tokens. The complete automated test suite ran in
+9.62 seconds. These values were measured once on the development laptop and are given as an
+indication rather than as a formal performance test.
+
+Table~\ref{tab:summary} brings together the main measured results for the current system.
+
+\begin{table}[H]
+    \centering
+    \small
+    \caption{Summary of Measured Results for the Current System}
+    \begin{tabular}{L{7.0cm} L{5.8cm}}
+        \toprule
+        \textbf{Measure} & \textbf{Result} \\
+        \midrule
+        Automated tests                              & 65 of 65 passed (9.62\,s) \\[3pt]
+        Recall@3 and MRR (57 retrieval cases)        & 0.79 and 0.73 \\[3pt]
+        Average memory search time                   & 66.9\,ms \\[3pt]
+        Context inclusion (108 checked cases)        & 97.2\% \\[3pt]
+        Correct rule replacement (24 cases)          & 100\% \\[3pt]
+        No leak between users (12 cases)             & 100\% \\[3pt]
+        Average prompt size, CMF and baseline        & 747.9 and 73.5 tokens (approx.) \\
+        \bottomrule
+    \end{tabular}
+    \label{tab:summary}
+\end{table}
+
+\section{Discussion}\label{sec:discussion}
 The results support the design. Retrieval limited by access rights places the required
 business information in the prompt in almost all checked cases, replaced rules are handled
 correctly, and memories do not leak between users. At the same time, the evidence has clear
@@ -242,26 +265,3 @@ not how much the final answers improve. The unrelated-memories group is counted 
 without any check, and Precision@3 is not calculated in the usual way; both points have been
 taken into account in the discussion above. Finally, the search time was measured once, on one
 laptop.
-
-\section{Summary of Results}
-Table~\ref{tab:summary} brings together the main measured results for the current system.
-
-\begin{table}[H]
-    \centering
-    \small
-    \caption{Summary of Measured Results for the Current System}
-    \begin{tabular}{p{7.0cm} p{5.8cm}}
-        \toprule
-        \textbf{Measure} & \textbf{Result} \\
-        \midrule
-        Automated tests                              & 65 of 65 passed (9.62\,s) \\[3pt]
-        Recall@3 and MRR (57 retrieval cases)        & 0.79 and 0.73 \\[3pt]
-        Average memory search time                   & 66.9\,ms \\[3pt]
-        Context inclusion (108 checked cases)        & 97.2\% \\[3pt]
-        Correct rule replacement (24 cases)          & 100\% \\[3pt]
-        No leak between users (12 cases)             & 100\% \\[3pt]
-        Average prompt size, CMF and baseline        & 747.9 and 73.5 tokens (approx.) \\
-        \bottomrule
-    \end{tabular}
-    \label{tab:summary}
-\end{table}

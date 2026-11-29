@@ -40,11 +40,11 @@ the landing page of the web interface is a demonstration rather than a security 
 In addition, the passwords of connected databases are stored in base64 encoding, which hides
 them from casual view but is not encryption.
 
-The system supports only Google Gemini as its language model, and it uses the
-\texttt{google-generativeai} package, which is no longer maintained. Some settings, namely
-\texttt{LLM\_PROVIDER}, \texttt{ENABLE\_LOCAL\_LLM}, \texttt{MAX\_RETRIES},
-\texttt{ENFORCE\_READ\_ONLY\_SQL} and \texttt{MEMORY\_DEFAULT\_STATUS}, are defined in the
-configuration but are not used by the code.
+The system supports only one language model provider, Google Gemini. It reaches Gemini
+through the Python package \texttt{google-generativeai}, which is no longer maintained. In
+addition, five settings are defined in the configuration file but are not used by the code.
+These are \texttt{LLM\_PROVIDER}, \texttt{ENABLE\_LOCAL\_LLM}, \texttt{MAX\_RETRIES},
+\texttt{ENFORCE\_READ\_ONLY\_SQL} and \texttt{MEMORY\_DEFAULT\_STATUS}.
 
 Performance also has limits. One question can lead to as many as three calls to the language
 model: one to write the SQL, one to write the answer and one to suggest memories. The embedding

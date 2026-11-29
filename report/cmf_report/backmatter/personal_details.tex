@@ -1,0 +1,25 @@
+% LAST PAGE: personal details with passport size photograph in uniform
+\chapter*{Personal Details}
+\addcontentsline{toc}{chapter}{Personal Details}
+
+\newcommand{\studentdetails}[2]{%
+    \noindent
+    \begin{minipage}[c]{3.6cm}
+        \centering
+        \fbox{\parbox[c][4.5cm][c]{3.2cm}{\centering\small Passport size\\photograph\\in uniform}}
+    \end{minipage}\hfill
+    \begin{minipage}[c]{11.4cm}
+        \begin{tabular}{@{}L{3.4cm} L{7.4cm}@{}}
+            Name            & \textbf{#1} \\[10pt]
+            Enrolment No.   & #2 \\[10pt]
+            Email           & \underline{\hspace{6.5cm}} \\[10pt]
+            Mobile          & \underline{\hspace{6.5cm}} \\[10pt]
+            Address         & \underline{\hspace{6.5cm}} \\
+        \end{tabular}
+    \end{minipage}
+    \par\vspace{1.2cm}
+}
+
+\studentdetails{Prince Yadav}{231B231}
+\studentdetails{Satyam Dimri}{231B296}
+\studentdetails{Satyam Kumar}{231B297}
