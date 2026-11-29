@@ -98,7 +98,6 @@ class Workspace:
                 .filter(
                     ChangeRequest.organization_id == self.organization_id,
                     ChangeRequest.status == "pending",
-                    ChangeRequest.user_id != self.user_id,
                 )
                 .order_by(ChangeRequest.created_at.desc())
                 .all()

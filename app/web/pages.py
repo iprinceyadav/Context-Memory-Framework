@@ -360,11 +360,7 @@ def review_change(request: Request, request_id: str, decision: str, ws: Workspac
 def requests_page(request: Request, ws: Workspace = Depends(load_workspace)):
     if ws.onboarded and not ws.is_admin:
         return redirect(request, "/chat")
-    changes = [
-        change
-        for change in access_api.list_changes(ws.organization_id, ws.user_id, "pending", ws.db)
-        if change["user_id"] != ws.user_id
-    ]
+    changes = access_api.list_changes(ws.organization_id, ws.user_id, "pending", ws.db)
     return render(request, ws, "requests.html", page="requests", changes=changes)
 
 
