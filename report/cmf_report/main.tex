@@ -186,15 +186,23 @@
 }
 
 % -------------------------------------------------------
-% FRONT MATTER (order as per the university guidelines)
+% FRONT MATTER (order and layout as in the sample report)
+% Title, Declaration, Certificate, Acknowledgement and Abstract are counted
+% as pages i--v but carry no printed page number.
 % -------------------------------------------------------
 \input{frontmatter/title.tex}
 \pagenumbering{roman}
-\setcounter{page}{1}
+\setcounter{page}{2}
 \input{frontmatter/declaration.tex}
 \input{frontmatter/certificate.tex}
 \input{frontmatter/acknowledgement.tex}
 \input{frontmatter/abstract.tex}
+
+\input{frontmatter/abbreviations.tex}
+
+\newpage
+\tableofcontents
+\newpage
 
 \listoffigures
 \addcontentsline{toc}{chapter}{List of Figures}
@@ -202,12 +210,6 @@
 
 \listoftables
 \addcontentsline{toc}{chapter}{List of Tables}
-\newpage
-
-\input{frontmatter/abbreviations.tex}
-
-\newpage
-\tableofcontents
 \newpage
 
 % -------------------------------------------------------
