@@ -168,6 +168,10 @@ def test_change_request_flow(client, connected):
     assert len(changes) == 1
     change_id = changes[0]["id"]
 
+    inbox = client.get("/requests").text
+    assert "Mark order 3 as shipped" in inbox
+    assert ">Apply</button>" in inbox
+
     approved = client.post(f"/changes/{change_id}/approve", headers=HTMX)
     assert "Applied" in approved.text
 
